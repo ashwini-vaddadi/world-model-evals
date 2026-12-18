@@ -10,6 +10,7 @@ A staged build plan for a public portfolio project, with every decision locked: 
 
 - **Who and why:** Ash, an ML Platform / backend engineer and Python beginner, building this to close gaps for ML Platform / Evals roles, e.g. at video and world-model companies, and as a first step toward working on world models.
 - **Plan, don't do:** this map ends at the plan. Building happens stage by stage after.
+- **System design is a learning goal, both ways:** design this project's architecture properly (parts, connections, storage, failure handling, a design doc and diagram in the repo), and practise explaining how it would change at frontier scale in interviews.
 - **Explain in very simple language** in every session. Define each new term the first time it appears.
 - **Build order: thin slice first.** A rough version of every stage end to end early, then deepen each one.
 - **Separate from the day job:** reuse ideas (golden-answer drift checks, fixed-time load sending, confidence intervals), never employer code, data, or internal details.
@@ -39,6 +40,7 @@ A staged build plan for a public portfolio project, with every decision locked: 
 - **Statistics:** how two **Checkpoints** are compared fairly, how confident the answer is, and when it's trustworthy enough to act on.
 - **Dashboard and command-line tool:** what a visitor or a "researcher" sees and can do.
 - **Containers and batch jobs:** how sample generation is packaged and run as batch jobs (laptop Kubernetes first, then real GPUs).
+- **Scale-up story:** how the design would change at frontier scale (thousands of **Checkpoints**, millions of **Samples**, many research teams sharing the platform): what breaks first, what gets added (sharding, caching, queues, quotas), written as a section of the design doc and practised as spoken interview answers. Becomes specifiable once the architecture is decided.
 - **Stage list:** the final staged plan itself, with each stage's job-gap and "done" check. Firms up as the decisions above land.
 
 ## Out of scope
