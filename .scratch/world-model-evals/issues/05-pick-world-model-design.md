@@ -2,7 +2,7 @@
 
 Type: grilling (HITL)
 Status: open
-Blocked by: 03, 04
+Blocked by: 03, 04, 10
 Part of: [map](../map.md)
 
 ## Question

@@ -26,10 +26,11 @@ A staged build plan for a public portfolio project, with every decision locked: 
 <!-- one line per closed ticket: gist + link -->
 
 - [Research cheap public hosting for a Python dashboard](issues/06-research-cheap-dashboard-hosting.md): static site + object storage is $0 (Cloudflare, Hugging Face, S3 + CloudFront); a live service is $4–9/month (Fly.io, Railway, Lightsail, Hugging Face PRO); App Runner is closed and ECS is over budget.
+- [Research small world-model designs that train on an M1 Max in hours](issues/04-research-small-world-model-designs.md): 64×64 frames; plain conv next-frame predictor first, DIAMOND-style diffusion U-Net as the upgrade (same inputs and outputs); papers score rollouts with FVD, FID and LPIPS; M1 Max times unmeasured.
 
 ## Not yet specified
 
-- **Automatic scores:** which measurements say a predicted video is "good" (pixel closeness, staying consistent over long rollouts, obeying the **Action**). Depends on the game and the model design.
+- **Automatic scores:** which measurements say a predicted video is "good" (pixel closeness, staying consistent over long rollouts, obeying the **Action**). Papers use FVD, FID and LPIPS against real rollouts (see the world-model research); the final set depends on the game and the model design.
 - **Human ratings:** how videos are shown to raters (side-by-side pairs vs. a score), how many, and how agreement between raters is measured.
 - **AI judge:** which vision AI model grades **Samples**, what it costs, and how we check it agrees with humans.
 - **Storage and versioning:** where **Samples** and results live (local disk, cloud storage) and how each result is tied to the exact **Checkpoint**, data and code that made it.
