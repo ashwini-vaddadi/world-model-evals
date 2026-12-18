@@ -27,6 +27,7 @@ A staged build plan for a public portfolio project, with every decision locked: 
 
 - [Research cheap public hosting for a Python dashboard](issues/06-research-cheap-dashboard-hosting.md): static site + object storage is $0 (Cloudflare, Hugging Face, S3 + CloudFront); a live service is $4–9/month (Fly.io, Railway, Lightsail, Hugging Face PRO); App Runner is closed and ECS is over budget.
 - [Research small world-model designs that train on an M1 Max in hours](issues/04-research-small-world-model-designs.md): 64×64 frames; plain conv next-frame predictor first, DIAMOND-style diffusion U-Net as the upgrade (same inputs and outputs); papers score rollouts with FVD, FID and LPIPS; M1 Max times unmeasured.
+- [Research simple game environments for a tiny world model](issues/02-research-game-environments.md): four strong candidates (MiniGrid, Crafter/Craftax-Classic, one simple Atari game, our own small game); all but Procgen run on Apple Silicon; true game state is the key to automatic scores.
 
 ## Not yet specified
 
