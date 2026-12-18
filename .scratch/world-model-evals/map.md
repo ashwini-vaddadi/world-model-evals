@@ -25,6 +25,8 @@ A staged build plan for a public portfolio project, with every decision locked: 
 
 <!-- one line per closed ticket: gist + link -->
 
+- [Research cheap public hosting for a Python dashboard](issues/06-research-cheap-dashboard-hosting.md): static site + object storage is $0 (Cloudflare, Hugging Face, S3 + CloudFront); a live service is $4–9/month (Fly.io, Railway, Lightsail, Hugging Face PRO); App Runner is closed and ECS is over budget.
+
 ## Not yet specified
 
 - **Automatic scores:** which measurements say a predicted video is "good" (pixel closeness, staying consistent over long rollouts, obeying the **Action**). Depends on the game and the model design.
