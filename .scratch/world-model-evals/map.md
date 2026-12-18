@@ -1,0 +1,41 @@
+# Map: World Model Evals portfolio project
+
+Label: wayfinder:map
+
+## Destination
+
+A staged build plan for a public portfolio project, with every decision locked: a tiny **World Model** trained from scratch on an M1 Max, plus the **Eval Platform** that generates **Samples** from its **Checkpoints**, scores them (automatic scores, human ratings, AI judge), compares them with proper statistics, and shows a keep-or-drop answer on a live dashboard. Each stage names what it builds, which job-gap it teaches, and how you know it's done.
+
+## Notes
+
+- **Who and why:** Ash, an ML Platform / backend engineer and Python beginner, building this to close gaps for ML Platform / Evals roles, e.g. at video and world-model companies, and as a first step toward working on world models.
+- **Plan, don't do:** this map ends at the plan. Building happens stage by stage after.
+- **Explain in very simple language** in every session. Define each new term the first time it appears.
+- **Build order: thin slice first.** A rough version of every stage end to end early, then deepen each one.
+- **Separate from the day job:** reuse ideas (golden-answer drift checks, fixed-time load sending, confidence intervals), never employer code, data, or internal details.
+- **Learn Python inside the project:** introduce each concept (classes, typing, tests, packaging) only when a stage needs it.
+- **Python everywhere where possible**, including the web pages (plain HTML, no JavaScript framework).
+- **Time and money:** about 20 hours a week, no deadline. Hosting at most $20/month. A one-off of up to $50 for a few hours of real cloud GPUs on Kubernetes near the end.
+- **Hardware:** Apple M1 Max, 32-core GPU, 64 GB memory, 1 TB storage. All model training happens locally.
+- **Human raters:** Ash plus one or two friends or family members (about 30 minutes each). Backup: Ash rates the same videos twice a week apart.
+- **Where the map lives:** public GitHub repo `ashwini-vaddadi/world-model-evals`, as GitHub issues. Until the setup ticket is done, it lives here as files in `.scratch/world-model-evals/`.
+- **Skills every session should consult:** grilling and domain-modeling for discussions; keep `GLOSSARY.md` up to date.
+
+## Decisions so far
+
+<!-- one line per closed ticket: gist + link -->
+
+## Not yet specified
+
+- **Automatic scores:** which measurements say a predicted video is "good" (pixel closeness, staying consistent over long rollouts, obeying the **Action**). Depends on the game and the model design.
+- **Human ratings:** how videos are shown to raters (side-by-side pairs vs. a score), how many, and how agreement between raters is measured.
+- **AI judge:** which vision AI model grades **Samples**, what it costs, and how we check it agrees with humans.
+- **Storage and versioning:** where **Samples** and results live (local disk, cloud storage) and how each result is tied to the exact **Checkpoint**, data and code that made it.
+- **Statistics:** how two **Checkpoints** are compared fairly, how confident the answer is, and when it's trustworthy enough to act on.
+- **Dashboard and command-line tool:** what a visitor or a "researcher" sees and can do.
+- **Containers and batch jobs:** how sample generation is packaged and run as batch jobs (laptop Kubernetes first, then real GPUs).
+- **Stage list:** the final staged plan itself, with each stage's job-gap and "done" check. Firms up as the decisions above land.
+
+## Out of scope
+
+<!-- work ruled beyond the destination -->
