@@ -1,0 +1,69 @@
+{
+  "torch": "2.16.0",
+  "macos": "27.2.1",
+  "params_millions": {
+    "conv_predictor": 4.085379,
+    "diamond_unet": 3.316931
+  },
+  "training": [
+    {
+      "model": "conv_predictor",
+      "device": "mps",
+      "batch": 32,
+      "steps_per_sec": 52.02584560486855,
+      "ms_per_step": 19.22121569334801,
+      "gpu_mem_gib": 0.198211669921875
+    },
+    {
+      "model": "conv_predictor",
+      "device": "mps",
+      "batch": 64,
+      "steps_per_sec": 22.24694132113464,
+      "ms_per_step": 44.94999944329417,
+      "gpu_mem_gib": 1.1985321044921875
+    },
+    {
+      "model": "conv_predictor",
+      "device": "cpu",
+      "batch": 32,
+      "steps_per_sec": 12.306168864568505,
+      "ms_per_step": 81.26005835001706,
+      "gpu_mem_gib": null
+    },
+    {
+      "model": "diamond_unet",
+      "device": "mps",
+      "batch": 32,
+      "steps_per_sec": 5.204202903857175,
+      "ms_per_step": 192.15238499998426,
+      "gpu_mem_gib": 2.2630157470703125
+    },
+    {
+      "model": "diamond_unet",
+      "device": "mps",
+      "batch": 64,
+      "steps_per_sec": 2.52135930930567,
+      "ms_per_step": 396.61146124999505,
+      "gpu_mem_gib": 5.2717742919921875
+    },
+    {
+      "model": "diamond_unet",
+      "device": "cpu",
+      "batch": 32,
+      "steps_per_sec": 0.7757241585010335,
+      "ms_per_step": 1289.1180312501092,
+      "gpu_mem_gib": null
+    }
+  ],
+  "sampling": [
+    {
+      "batch": 1,
+      "frames_per_sec": 67.36475733208366
+    },
+    {
+      "batch": 16,
+      "frames_per_sec": 202.81848036223613
+    }
+  ],
+  "warnings": []
+}
