@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "machine": "arm64",
+    "macos": "27.2.1",
+    "python": "3.12.16",
+    "torch": "2.16.0"
+  },
+  "inception_frames_per_s_mps": 207.67327438668536,
+  "i3d_clips_per_s_mps": 17.306141750741578,
+  "lpips_alex_pairs_per_s_mps": 19752.674146240643,
+  "ssim_psnr_mse_pairs_per_s_mps": 34827.56280240473,
+  "inception_frames_per_s_cpu": 67.06003056812199,
+  "i3d_clips_per_s_cpu": 6.196670509561475,
+  "lpips_alex_pairs_per_s_cpu": 1908.922283137655,
+  "ssim_psnr_mse_pairs_per_s_cpu": 1416.8805470953566,
+  "frechet_2048d_seconds_cpu": 8.289498707978055,
+  "kid_2048d_50x1000_seconds_cpu": 2.7710519999964163,
+  "torchmetrics_fid_on_mps": "TypeError: Cannot convert a MPS Tensor to float64 dtype as the MPS framework doesn't support float64. Please use float32 instead."
+}
