@@ -20,6 +20,22 @@ _Avoid_: model version, snapshot, weights
 The system that generates **Samples** from **Checkpoints**, scores them, compares them, and reports a keep-or-drop answer.
 _Avoid_: test harness, benchmark tool
 
+**Evaluation**:
+One run of the **Eval Platform** that compares a **Candidate** against the **Baseline** and ends in a keep-or-drop answer.
+_Avoid_: eval run, experiment, test
+
+**Candidate**:
+The **Checkpoint** an **Evaluation** is judging.
+_Avoid_: challenger, new model
+
+**Baseline**:
+The currently kept **Checkpoint** that every **Candidate** is compared against; a **Candidate** that is kept becomes the new **Baseline**.
+_Avoid_: champion, best model, reference
+
+**Eval Set**:
+The fixed list of test **Episodes** whose starting frames and **Actions** every **Checkpoint** is tested on, so all **Checkpoints** face the same situations.
+_Avoid_: benchmark, test set, eval data
+
 **Dashboard**:
 The public page showing evaluation results and the keep-or-drop answer, refreshed each time an evaluation finishes.
 _Avoid_: live dashboard, demo, UI
