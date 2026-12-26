@@ -16,6 +16,10 @@ _Avoid_: command, control
 A saved snapshot of the **World Model** at one point during training.
 _Avoid_: model version, snapshot, weights
 
+**Training Run**:
+One training session of one **World Model** design with its settings, producing a series of **Checkpoints**.
+_Avoid_: run, experiment, job
+
 **Eval Platform**:
 The system that generates **Samples** from **Checkpoints**, scores them, compares them, and reports a keep-or-drop answer.
 _Avoid_: test harness, benchmark tool
