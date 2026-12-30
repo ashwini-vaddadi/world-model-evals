@@ -21,11 +21,11 @@ One training session of one **World Model** design with its settings, producing 
 _Avoid_: run, experiment, job
 
 **Eval Platform**:
-The system that generates **Samples** from **Checkpoints**, scores them, compares them, and reports a keep-or-drop answer.
+The system that generates **Samples** from **Checkpoints**, scores them, compares them, and reports a **Recommendation**.
 _Avoid_: test harness, benchmark tool
 
 **Evaluation**:
-One run of the **Eval Platform** that compares a **Candidate** against the **Baseline** and ends in a keep-or-drop answer.
+One run of the **Eval Platform** that compares a **Candidate** against the **Baseline** and ends in a **Recommendation**.
 _Avoid_: eval run, experiment, test
 
 **Candidate**:
@@ -41,7 +41,7 @@ The fixed list of test **Episodes** whose starting frames and **Actions** every 
 _Avoid_: benchmark, test set, eval data
 
 **Dashboard**:
-The public page showing evaluation results and the keep-or-drop answer, refreshed each time an evaluation finishes.
+The public page showing evaluation results and the **Recommendation**, refreshed each time an evaluation finishes.
 _Avoid_: live dashboard, demo, UI
 
 **Sample**:
@@ -52,13 +52,29 @@ _Avoid_: generation, output, prediction, rollout
 One number that an automatic, code-only check gives a **Sample**, measured against the **Episode** it came from. Human ratings and AI-judge grades are not Scores.
 _Avoid_: metric, check, eval
 
+**Human Rating**:
+A person's choice ("Candidate is better", "Baseline is better", or "Tie") between two blinded **Samples** for the same **Episode**, presented side-by-side.
+_Avoid_: grade, manual score
+
+**AI Judge Answer**:
+An AI model's choice ("Candidate is better", "Baseline is better", or "Tie") between two blinded **Samples**, made to mimic a **Human Rating**.
+_Avoid_: ai score, auto grade
+
+**Rubric**:
+The written description of what makes one **Sample** better than another, shown to human raters and given word for word to the AI judge, so both judge by the same standard.
+_Avoid_: instructions, guidelines, prompt
+
 **Scorer**:
 The piece of code that computes one kind of **Score**, carrying its own version.
 _Avoid_: metric, evaluator, checker
 
 **Comparison**:
-How one **Score** came out between the **Candidate** and the **Baseline** in one **Evaluation**: the average difference across the **Eval Set**, how sure that difference is, and one of three outcomes: better, worse, or can't tell. An **Evaluation**'s keep-or-drop answer is built from its **Comparisons**.
+How one **Score** came out between the **Candidate** and the **Baseline** in one **Evaluation**: the average difference across the **Eval Set**, how sure that difference is, and one of three outcomes: better, worse, or can't tell. An **Evaluation**'s **Recommendation** is built from its **Comparisons** and **Human Ratings**.
 _Avoid_: verdict, result, test
+
+**Recommendation**:
+An **Evaluation**'s final keep-or-drop answer with a one-line reason: recommend keep, recommend drop, or inconclusive (keep the **Baseline**). It advises; a person still decides whether the **Candidate** becomes the new **Baseline**.
+_Avoid_: verdict, decision, result
 
 **Episode**:
 One recorded play-through of the game, from reset until it is cut off, made of screens, the **Actions** taken, and the **True State** at each step.
