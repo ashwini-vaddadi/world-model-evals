@@ -12,6 +12,16 @@ How the **World Model** and its **Eval Platform** get built, stage by stage. Eve
 - **Issues:** a stage's GitHub issues are opened when that stage starts, not before.
 - Hour estimates are rough guesses; total about **335 hours, roughly 17 weeks**.
 
+### How to work a stage
+
+1. **Fresh session: `/to-spec`, then `/to-tickets`.** Keep both in the same session so the tickets build on the spec's reasoning. `/to-spec` writes from what's already in the conversation and doesn't interview, so start by asking it to read the stage's sources (replace `N`):
+
+   > `/to-spec` Stage N of `docs/plan.md`. First read that stage, the decision tickets it links under "Builds on", `GLOSSARY.md` and `AGENTS.md`.
+
+   Once the spec is published, run `/to-tickets` in the same session and approve the breakdown.
+2. **One fresh session per ticket: `/implement`.** `/clear` between tickets; each run needs only its ticket and the spec.
+3. **`/retro` at the end of the stage,** in the last ticket's session, before clearing.
+
 ### Job-gaps
 
 1. Python craft (packaging, typing, tests)
