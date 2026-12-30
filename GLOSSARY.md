@@ -56,6 +56,10 @@ _Avoid_: metric, check, eval
 The piece of code that computes one kind of **Score**, carrying its own version.
 _Avoid_: metric, evaluator, checker
 
+**Comparison**:
+How one **Score** came out between the **Candidate** and the **Baseline** in one **Evaluation**: the average difference across the **Eval Set**, how sure that difference is, and one of three outcomes: better, worse, or can't tell. An **Evaluation**'s keep-or-drop answer is built from its **Comparisons**.
+_Avoid_: verdict, result, test
+
 **Episode**:
 One recorded play-through of the game, from reset until it is cut off, made of screens, the **Actions** taken, and the **True State** at each step.
 _Avoid_: run, trajectory, rollout
