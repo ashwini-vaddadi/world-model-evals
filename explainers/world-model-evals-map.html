@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Model Evals: The Map So Far</title>
+<style>
+  :root {
+    --bg: #0d1024; --panel: #161a36; --line: #2a2f55; --text: #e8eaff; --dim: #8a90c0;
+    --s1: #ff6b6b; --s2: #ffd166; --s3: #06d6a0; --s4: #4cc9f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 50% -20%, #232a66 0%, var(--bg) 60%);
+    color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 40px; margin: 0; letter-spacing: -0.5px; }
+  h1 span { background: linear-gradient(90deg, var(--s1), var(--s2), var(--s3), var(--s4));
+            -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { color: var(--dim); margin: 6px 0 18px; font-size: 18px; }
+  .tag b { color: var(--text); }
+  h2 { font-size: 22px; margin: 48px 0 6px; }
+  .sub { color: var(--dim); margin: 0 0 14px; }
+  a { color: var(--s4); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    padding: 9px 16px; border-radius: 999px; font: inherit; cursor: pointer; transition: .15s;
+  }
+  button:hover { border-color: var(--dim); }
+  button.go { background: linear-gradient(90deg, #5b5bf7, #9b5cf6); border: none; font-weight: 600; }
+  button.on { background: #2b3170; border-color: #6c74d8; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--dim); font-size: 14px; }
+  .toggle input { accent-color: var(--s3); width: 18px; height: 18px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px; color: var(--dim); margin: 0 0 12px; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 8px; }
+  .maprow { display: grid; grid-template-columns: 1fr 300px; gap: 16px; align-items: start; }
+  svg { display: block; width: 100%; height: auto; }
+  .caption { text-align: center; font-size: 19px; font-weight: 600; min-height: 32px; margin: 6px 0 4px; }
+
+  .node { cursor: pointer; transition: filter .3s, opacity .3s; }
+  .node rect { fill: #1b2048; stroke-width: 2.5; transition: .2s; }
+  .node:hover rect { fill: #232a5e; }
+  .node.decided rect { stroke: var(--s3); }
+  .node.open rect { stroke: var(--s2); stroke-dasharray: 8 5; }
+  .node.fog rect { stroke: #5a6090; stroke-dasharray: 3 5; fill: #151935; }
+  .node.sel rect { fill: #2b3170; }
+  .node text { fill: var(--text); text-anchor: middle; pointer-events: none; }
+  .node .nm { font-size: 14px; font-weight: 600; }
+  .fogon .node.fog { filter: blur(2.4px); opacity: .55; }
+  .fogon .node.fog:hover { filter: none; opacity: 1; }
+  .node.pulse rect { animation: pulse .7s; }
+  @keyframes pulse { 0% { fill: #6c74d8; } 100% { fill: #1b2048; } }
+  .edge { fill: none; stroke: #3a4180; stroke-width: 2.5; }
+  .edge.loop { stroke: var(--s1); stroke-dasharray: 6 6; }
+  .dot { filter: drop-shadow(0 0 6px #fff); }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  #panel h3 { margin: 0 0 4px; font-size: 22px; }
+  #panel .badge { display: inline-block; font-size: 12px; padding: 3px 10px; border-radius: 999px; margin-bottom: 10px; font-weight: 600; }
+  .b-decided { background: #06d6a022; color: var(--s3); }
+  .b-open { background: #ffd16622; color: var(--s2); }
+  .b-fog { background: #8a90c022; color: var(--dim); }
+  #panel ul { margin: 0 0 10px; padding-left: 18px; }
+  #panel li { margin-bottom: 6px; font-size: 15px; }
+  #panel .tix { font-size: 13px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 8px; }
+  #panel .tix a { display: block; margin-top: 3px; }
+  #panel .empty { color: var(--dim); text-align: center; padding: 40px 6px; font-size: 18px; }
+  #panel .empty .e { font-size: 44px; display: block; margin-bottom: 8px; }
+
+  .gamerow { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
+  #game { width: 320px; height: 320px; image-rendering: pixelated; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  .pad { display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; margin-top: 10px; justify-content: center; }
+  .pad button { padding: 8px 0; border-radius: 12px; font-size: 18px; }
+  .pad button.hit { background: #2b3170; border-color: #6c74d8; }
+  .state { font: 14px/1.7 ui-monospace, Menlo, monospace; }
+  .state .k { color: var(--dim); display: inline-block; width: 92px; }
+  .state .who { font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .chip { background: #10142e; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  .chip b { font-size: 18px; display: block; font-variant-numeric: tabular-nums; }
+
+  .machines { display: flex; flex-wrap: wrap; gap: 14px; min-height: 170px; }
+  .machine { background: #10142e; border: 2px solid var(--line); border-radius: 16px; padding: 12px; width: 250px; transition: .4s; }
+  .machine.spot { border-color: var(--s4); }
+  .machine.od { border-color: var(--s3); }
+  .machine.warn { border-color: var(--s1); animation: shake .3s infinite; }
+  .machine.gone { opacity: .35; border-style: dashed; filter: grayscale(1); }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 50% { transform: translateX(3px); } }
+  .machine .mh { font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .machine .mh small { color: var(--dim); font-weight: 500; }
+  .pod { background: #1b2048; border-radius: 10px; padding: 8px; font-size: 13px; }
+  .cells { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 6px; }
+  .cell { height: 16px; border-radius: 3px; background: #2a2f55; }
+  .cell.saved { background: var(--s2); }
+  .cell.skip { background: var(--s3); animation: pulse2 .9s 2; }
+  @keyframes pulse2 { 50% { transform: scale(1.3); } }
+  .waiting { color: var(--s1); font-size: 14px; padding: 6px 0; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 10px; }
+
+  .trail { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+  .t { border-radius: 14px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); font-size: 14px; text-decoration: none; color: var(--text); display: block; }
+  .t .e { font-size: 24px; }
+  .t b { display: block; margin: 2px 0; }
+  .t span { color: var(--dim); font-size: 13px; }
+  .t.done { border-color: #06d6a088; }
+  .t.op { border-color: #ffd16688; border-style: dashed; }
+  .t.fg { filter: blur(2px); opacity: .6; transition: .3s; }
+  .t.fg:hover { filter: none; opacity: 1; }
+  .t.out { opacity: .55; text-decoration: line-through; text-decoration-color: var(--s1); }
+  .lane { font-weight: 700; margin: 18px 0 8px; font-size: 15px; }
+
+  .foot { color: var(--dim); font-size: 13px; margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; }
+  @media (max-width: 960px) {
+    .maprow, .gamerow { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>World Model Evals: <span>the map so far</span></h1>
+  <p class="tag"><b>7</b> decided · <b>4</b> being decided · <b>9</b> still in the fog · <b>0</b> built yet (this is the plan)</p>
+
+  <!-- ============ 1. THE BIG LOOP ============ -->
+  <h2>🗺️ The big loop</h2>
+  <p class="sub">Tap any piece. Press play to follow one Checkpoint all the way round.</p>
+  <div class="controls">
+    <button class="go" id="play">▶ Follow a Checkpoint</button>
+    <label class="toggle"><input type="checkbox" id="fog" checked> 🌫️ Fog of war (hover to peek)</label>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--s3)"></i>Decided</span>
+    <span><i style="background:var(--s2)"></i>Being decided (open ticket)</span>
+    <span><i style="background:#5a6090"></i>In the fog (not a ticket yet)</span>
+  </div>
+  <div class="maprow">
+    <div class="stage">
+      <svg id="map" viewBox="0 0 1100 560" class="fogon"></svg>
+      <div class="caption" id="caption">&nbsp;</div>
+    </div>
+    <div class="card" id="panel">
+      <div class="empty"><span class="e">👆</span>Tap a piece of the map</div>
+    </div>
+  </div>
+
+  <!-- ============ 2. THE GAME ============ -->
+  <h2>🎮 The game the World Model learns from</h2>
+  <p class="sub">Decided: our own tiny game. Steer with the arrow keys, or let the random recorder play. The model's job: <b>see this frame + the Action → guess the next frame</b>.</p>
+  <div class="card gamerow">
+    <div>
+      <canvas id="game" width="64" height="64"></canvas>
+      <div class="pad">
+        <span></span><button data-a="1">⬆️</button><span></span>
+        <button data-a="3">⬅️</button><button data-a="0">⏸️</button><button data-a="4">➡️</button>
+        <span></span><button data-a="2">⬇️</button><span></span>
+      </div>
+    </div>
+    <div>
+      <div class="controls">
+        <button id="auto" class="on">🎲 Random recorder: ON</button>
+        <button id="newEp">⟲ New Episode</button>
+      </div>
+      <div class="state" id="state"></div>
+      <div class="chips">
+        <div class="chip">One Episode<b>256 steps</b></div>
+        <div class="chip">Recorded<b>1,000 Episodes</b></div>
+        <div class="chip">Train / val / test<b>800 / 100 / 100</b></div>
+        <div class="chip">Each frame<b>64×64 colour</b></div>
+      </div>
+      <p class="note">The True State on the left is the game's own record of where everything really is. Because we have it, we can measure exactly how wrong the model's guesses are.<br>
+        Real numbers above; colours and speeds in this sketch are made up.</p>
+    </div>
+  </div>
+
+  <!-- ============ 3. THE GPU RUN ============ -->
+  <h2>☁️ The GPU run: what happens when a GPU is taken away</h2>
+  <p class="sub">Decided: practise on your laptop, then do one real run on Amazon EKS with cheap <b>Spot</b> GPUs (they can be taken back at any time) and on-demand GPUs as the fallback.</p>
+  <div class="card">
+    <div class="controls">
+      <button id="mCloud" class="on">☁️ EKS (real GPUs)</button>
+      <button id="mLaptop">🏠 Laptop (Docker Desktop + kind, CPU)</button>
+      <span style="flex:1"></span>
+      <button class="go" id="kill">💥 AWS takes a Spot GPU back</button>
+      <button id="rerun">⟲ Restart run</button>
+    </div>
+    <div class="machines" id="machines"></div>
+    <div class="caption" id="spotMsg">&nbsp;</div>
+    <div class="chips">
+      <div class="chip">Samples saved<b id="cSaved">0 / 24</b></div>
+      <div class="chip">Duplicates<b id="cDup">0</b></div>
+      <div class="chip">Retries used up<b id="cRetry">0</b></div>
+      <div class="chip">🔔 Budget alerts<b>$10 · $25</b></div>
+      <div class="chip">🧹 Cluster<b>always deleted</b></div>
+      <div class="chip">⏱️ Every Job<b>has a time limit</b></div>
+    </div>
+    <p class="note">Each Pod gets its own numbered share of the Samples (an <b>Indexed Job</b>) and saves each Sample as soon as it's made. A restarted Pod skips what's already saved, and losing a machine doesn't count against the retry limit. Sizes here are toy numbers (2 Pods × 12 Samples); the real counts aren't decided yet.</p>
+  </div>
+
+  <!-- ============ 4. THE TRAIL ============ -->
+  <h2>🧭 The trail so far</h2>
+  <p class="sub">Every card is a GitHub issue; click to open it. Fog cards aren't tickets yet; hover to peek.</p>
+  <div id="trail"></div>
+
+  <p class="foot">The map as of 20 Dec 2026, read from the <a href="https://github.com/ashwini-vaddadi/world-model-evals/issues/1">World Model Evals portfolio project</a> map. Nothing here is built yet: it shows the decisions so far and what's still open.</p>
+</main>
+
+<script>
+const REPO = 'https://github.com/ashwini-vaddadi/world-model-evals/issues/';
+const T = {
+  2: 'Set up tools and the public GitHub repo',
+  3: 'Research simple game environments for a tiny world model',
+  4: 'Pick the game environment and data format',
+  5: 'Research small world-model designs that train on an M1 Max in hours',
+  6: 'Pick the world-model design',
+  7: 'Research cheap public hosting for a Python dashboard',
+  8: 'Research cheap ways to run GPU jobs on Kubernetes for a few hours',
+  9: 'Pick how the live demo works and where it is hosted',
+  10: 'Pick the GPU-on-Kubernetes approach',
+  11: 'Time training speed on the M1 Max',
+  12: "Decide the Eval Platform's overall architecture",
+};
+
+/* ---------------- 1. THE BIG LOOP ---------------- */
+const N = {
+  game:    { x: 120, y: 95,  e: '🎮', name: 'Game', st: 'decided',
+             pts: ['Our own tiny game: a player you steer, a bouncing ball, a coin that pops up at random', '5 Actions: stay, up, down, left, right', 'We know the True State at every step'], tix: [4, 3] },
+  episodes:{ x: 370, y: 95,  e: '📼', name: 'Episodes', st: 'decided',
+             pts: ['1,000 recorded play-throughs × 256 steps', 'Frames + Actions + True State, one file per Episode', 'Test Episodes are never trained on'], tix: [4] },
+  train:   { x: 620, y: 95,  e: '🧠', name: 'World Model', st: 'open',
+             pts: ['Trained from scratch on the M1 Max, never in the cloud', 'Front-runner: a simple next-frame predictor first, a diffusion model as the upgrade', 'Next step: time how fast each one trains on this Mac'], tix: [11, 6, 5] },
+  ckpt:    { x: 900, y: 95,  e: '💾', name: 'Checkpoints', st: 'fog',
+             pts: ['Saved snapshots of the model during training', 'Where they live, and how each is tied to its exact data and code: still in the fog'], tix: [] },
+  gen:     { x: 900, y: 360, e: '🏭', name: 'Make Samples', st: 'decided',
+             pts: ['Load a Checkpoint, roll out predicted videos, save them, exit', 'Practise on the laptop: Docker Desktop + kind', 'One real run on EKS GPUs, Spot first, under $50', 'How it is packaged into a container: still in the fog'], tix: [10, 8] },
+  samples: { x: 700, y: 360, e: '🎞️', name: 'Samples', st: 'fog',
+             pts: ['The predicted video clips', 'Where they are stored: still in the fog'], tix: [] },
+  auto:    { x: 500, y: 268, h: 70, e: '📏', name: 'Automatic scores', st: 'fog',
+             pts: ['Measured against the real game', 'Candidates: FVD, FID and LPIPS from papers, plus checking object positions against True State'], tix: [] },
+  human:   { x: 500, y: 360, h: 70, e: '👥', name: 'Human ratings', st: 'fog',
+             pts: ['You plus 1–2 friends or family, about 30 minutes each', 'Backup: you rate the same videos twice, a week apart', 'How videos are shown and how agreement is measured: open'], tix: [] },
+  judge:   { x: 500, y: 452, h: 70, e: '🧑‍⚖️', name: 'AI judge', st: 'fog',
+             pts: ['A vision AI model grades Samples', 'Which model, what it costs, and whether it agrees with humans: open'], tix: [] },
+  stats:   { x: 300, y: 360, e: '📊', name: 'Compare', st: 'fog',
+             pts: ['Is Checkpoint B really better than A, or just lucky?', 'How confident the answer is, and when it is trustworthy enough to act on: open'], tix: [] },
+  dash:    { x: 110, y: 360, e: '🖥️', name: 'Dashboard', st: 'open',
+             pts: ['Public page with the keep-or-drop answer', 'Static site: $0 · live service: $4–9/month', 'Which one, and where it is hosted: being decided'], tix: [9, 7] },
+};
+const PLATFORM = { e: '🏛️', name: 'Eval Platform', st: 'open',
+  pts: ['Everything inside the big box: makes Samples, scores them, compares, reports', 'How the parts connect, where things are stored, how failures are handled: being decided', 'Ends up as a design doc + diagram in the repo'], tix: [12] };
+
+const svg = document.getElementById('map');
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs, parent = svg) => {
+  const el = document.createElementNS(NS, tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  parent.appendChild(el);
+  return el;
+};
+const W = 150, H = 84;
+const hh = id => (N[id].h || H);
+
+const defs = mk('defs', {});
+const mar = mk('marker', { id: 'arr', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
+mk('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#5a6090' }, mar);
+
+const box = mk('rect', { x: 30, y: 200, width: 1040, height: 335, rx: 26, fill: '#ffd16608', stroke: '#ffd16655', 'stroke-dasharray': '10 7', 'stroke-width': 2, style: 'cursor:pointer' });
+const boxLabel = mk('text', { x: 1050, y: 230, 'text-anchor': 'end', fill: '#ffd166', 'font-size': 15, 'font-weight': 700, style: 'cursor:pointer' });
+boxLabel.textContent = '🏛️ Eval Platform · architecture being decided';
+box.onclick = boxLabel.onclick = () => show(PLATFORM);
+const wmLabel = mk('text', { x: 40, y: 30, fill: '#8a90c0', 'font-size': 14, 'font-weight': 600 });
+wmLabel.textContent = '🍎 On your M1 Max';
+
+function clip(id, tx, ty) {
+  const c = N[id], dx = tx - c.x, dy = ty - c.y;
+  const s = Math.min((W / 2 + 4) / Math.abs(dx || 1e-9), (hh(id) / 2 + 4) / Math.abs(dy || 1e-9));
+  return [c.x + dx * s, c.y + dy * s];
+}
+const E = {};
+function edge(a, b) {
+  const [x1, y1] = clip(a, N[b].x, N[b].y), [x2, y2] = clip(b, N[a].x, N[a].y);
+  E[a + '>' + b] = mk('path', { class: 'edge', d: `M${x1},${y1} L${x2},${y2}`, 'marker-end': 'url(#arr)' });
+}
+[['game','episodes'],['episodes','train'],['train','ckpt'],['ckpt','gen'],['gen','samples'],
+ ['samples','auto'],['samples','human'],['samples','judge'],['auto','stats'],['human','stats'],['judge','stats'],['stats','dash']]
+  .forEach(([a, b]) => edge(a, b));
+E['dash>train'] = mk('path', { class: 'edge loop', d: 'M110,316 C110,150 620,250 620,141', 'marker-end': 'url(#arr)' });
+const loopLabel = mk('text', { x: 300, y: 178, fill: '#ff6b6b', 'font-size': 14, 'font-weight': 600 });
+loopLabel.textContent = '🔁 keep or drop → train the next one';
+
+const G = {};
+for (const id in N) {
+  const n = N[id], h = hh(id);
+  const g = mk('g', { class: 'node ' + n.st, transform: `translate(${n.x},${n.y})` });
+  mk('rect', { x: -W / 2, y: -h / 2, width: W, height: h, rx: 16 }, g);
+  const em = mk('text', { y: h > 75 ? -6 : -4, 'font-size': h > 75 ? 28 : 22 }, g); em.textContent = n.e;
+  const nm = mk('text', { y: h > 75 ? 26 : 22, class: 'nm' }, g); nm.textContent = n.name;
+  g.onclick = () => { show(n); Object.values(G).forEach(x => x.classList.remove('sel')); g.classList.add('sel'); };
+  G[id] = g;
+}
+
+const STL = { decided: ['✅ Decided', 'b-decided'], open: ['🟡 Being decided', 'b-open'], fog: ['🌫️ In the fog', 'b-fog'] };
+function show(n) {
+  const [lab, cls] = STL[n.st];
+  const tix = n.tix.length
+    ? '<div class="tix">Tickets' + n.tix.map(t => `<a href="${REPO}${t}" target="_blank">${T[t]}</a>`).join('') + '</div>'
+    : '<div class="tix">Not a ticket yet: it graduates once the decisions before it land.</div>';
+  document.getElementById('panel').innerHTML =
+    `<h3>${n.e} ${n.name}</h3><span class="badge ${cls}">${lab}</span><ul>${n.pts.map(p => `<li>${p}</li>`).join('')}</ul>${tix}`;
+}
+
+document.getElementById('fog').onchange = e => svg.classList.toggle('fogon', e.target.checked);
+
+const STEPS = [
+  { from: [], to: ['game'], cap: '🎮 The game is played and recorded…' },
+  { from: ['game>episodes'], to: ['episodes'], cap: '📼 …into Episodes: frames, Actions, True State' },
+  { from: ['episodes>train'], to: ['train'], cap: '🧠 The World Model learns from them on the Mac' },
+  { from: ['train>ckpt'], to: ['ckpt'], cap: '💾 Training saves a Checkpoint' },
+  { from: ['ckpt>gen'], to: ['gen'], cap: '🏭 A batch job loads it (kind on the laptop, or EKS GPUs)' },
+  { from: ['gen>samples'], to: ['samples'], cap: '🎞️ …and rolls out predicted videos: Samples' },
+  { from: ['samples>auto', 'samples>human', 'samples>judge'], to: ['auto', 'human', 'judge'], cap: '📏👥🧑‍⚖️ Three kinds of judges score them' },
+  { from: ['auto>stats', 'human>stats', 'judge>stats'], to: ['stats'], cap: '📊 Statistics: is it really better, or just lucky?' },
+  { from: ['stats>dash'], to: ['dash'], cap: '🖥️ The Dashboard shows: keep or drop' },
+  { from: ['dash>train'], to: ['train'], cap: '🔁 …and the next round of training begins' },
+];
+const COLORS = ['#ffd166', '#ff6b6b', '#4cc9f0'];
+let playing = false;
+function fly(path, color, ms) {
+  return new Promise(res => {
+    const dot = mk('circle', { r: 8, fill: color, class: 'dot' });
+    const L = path.getTotalLength(), t0 = performance.now();
+    (function step(t) {
+      const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const p = path.getPointAtLength(e * L);
+      dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+      if (k < 1) requestAnimationFrame(step); else { dot.remove(); res(); }
+    })(t0);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function pulse(id) { const g = G[id]; g.classList.remove('pulse'); void g.getBBox(); g.classList.add('pulse'); }
+document.getElementById('play').onclick = async () => {
+  if (playing) return;
+  playing = true;
+  const cap = document.getElementById('caption');
+  for (const s of STEPS) {
+    cap.textContent = s.cap;
+    await Promise.all(s.from.map((k, i) => fly(E[k], COLORS[i % 3], s.from.length > 1 ? 800 : (k === 'dash>train' ? 1400 : 700))));
+    s.to.forEach(pulse);
+    await wait(650);
+  }
+  playing = false;
+};
+
+/* ---------------- 2. THE GAME ---------------- */
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const S = 64, WALL = 2, PS = 6, BS = 3, CS = 4;
+const ACT = ['stay', 'up', 'down', 'left', 'right'];
+const ctx = document.getElementById('game').getContext('2d');
+let g, rng, seed = 900, auto = true, held = 0, heldAct = 0, keyAct = 0;
+const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
+function newEpisode() {
+  rng = mulberry32(seed);
+  g = { step: 0, act: 0, coins: 0,
+        p: { x: ri(8, 50), y: ri(8, 50) },
+        b: { x: ri(10, 50), y: ri(10, 50), vx: rng() < .5 ? -1 : 1, vy: rng() < .5 ? -2 : 2 },
+        c: { x: ri(4, 56), y: ri(4, 56) } };
+  draw(); paint();
+}
+const hit = (a, as, b, bs) => a.x < b.x + bs && b.x < a.x + as && a.y < b.y + bs && b.y < a.y + as;
+function tick() {
+  let a;
+  if (auto) { if (held <= 0) { heldAct = ri(0, 4); held = ri(2, 8); } held--; a = heldAct; }
+  else { a = keyAct; }
+  g.act = a;
+  const d = [[0,0],[0,-2],[0,2],[-2,0],[2,0]][a];
+  g.p.x = Math.max(WALL, Math.min(S - WALL - PS, g.p.x + d[0]));
+  g.p.y = Math.max(WALL, Math.min(S - WALL - PS, g.p.y + d[1]));
+  const b = g.b;
+  b.x += b.vx; b.y += b.vy;
+  if (b.x <= WALL || b.x >= S - WALL - BS) { b.vx *= -1; b.x = Math.max(WALL, Math.min(S - WALL - BS, b.x)); }
+  if (b.y <= WALL || b.y >= S - WALL - BS) { b.vy *= -1; b.y = Math.max(WALL, Math.min(S - WALL - BS, b.y)); }
+  if (hit(b, BS, g.p, PS)) { b.vy *= -1; b.y += b.vy * 2; }
+  if (hit(g.p, PS, g.c, CS)) { g.c = { x: ri(4, 56), y: ri(4, 56) }; g.coins++; }
+  g.step++;
+  document.querySelectorAll('.pad button').forEach(x => x.classList.toggle('hit', +x.dataset.a === a && a !== 0));
+  draw(); paint();
+  if (g.step >= 256) { seed = (seed + 1) % 1000; newEpisode(); }
+}
+function draw() {
+  ctx.fillStyle = '#8a90c0'; ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = '#1b1f3b'; ctx.fillRect(WALL, WALL, S - 2 * WALL, S - 2 * WALL);
+  ctx.fillStyle = '#ffd166'; ctx.fillRect(g.c.x, g.c.y, CS, CS);
+  ctx.fillStyle = '#ff6b6b'; ctx.fillRect(g.b.x, g.b.y, BS, BS);
+  ctx.fillStyle = '#4cc9f0'; ctx.fillRect(g.p.x, g.p.y, PS, PS);
+}
+function paint() {
+  document.getElementById('state').innerHTML =
+    `<div><span class="k">Episode seed</span>${seed} <span style="color:var(--dim)">(${seed < 800 ? 'train' : seed < 900 ? 'validation' : 'test'} split)</span></div>` +
+    `<div><span class="k">Step</span>${g.step} / 256</div>` +
+    `<div><span class="k">Action</span><b>${ACT[g.act]}</b></div>` +
+    `<div style="margin-top:6px;color:var(--dim)">True State</div>` +
+    `<div><span class="k who" style="color:#4cc9f0">■ player</span>x ${g.p.x}, y ${g.p.y}</div>` +
+    `<div><span class="k who" style="color:#ff6b6b">■ ball</span>x ${g.b.x}, y ${g.b.y}, moving (${g.b.vx}, ${g.b.vy})</div>` +
+    `<div><span class="k who" style="color:#ffd166">■ coin</span>x ${g.c.x}, y ${g.c.y} · grabbed ${g.coins}</div>`;
+}
+const autoBtn = document.getElementById('auto');
+function setAuto(v) { auto = v; autoBtn.classList.toggle('on', v); autoBtn.textContent = v ? '🎲 Random recorder: ON' : '🎲 Random recorder: OFF (you steer)'; }
+autoBtn.onclick = () => setAuto(!auto);
+document.getElementById('newEp').onclick = () => { seed = (seed + 1) % 1000; newEpisode(); };
+document.querySelectorAll('.pad button').forEach(b => {
+  b.onpointerdown = () => { setAuto(false); keyAct = +b.dataset.a; };
+  b.onpointerup = b.onpointerleave = () => { keyAct = 0; };
+});
+const KEYS = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 3, ArrowRight: 4 };
+addEventListener('keydown', e => { if (KEYS[e.key]) { e.preventDefault(); setAuto(false); keyAct = KEYS[e.key]; } });
+addEventListener('keyup', e => { if (KEYS[e.key] === keyAct) keyAct = 0; });
+newEpisode();
+setInterval(tick, 90);
+
+/* ---------------- 3. THE GPU RUN ---------------- */
+const PER = 12;
+const LABELS = {
+  cloud:  { spot: '⚡ Spot GPU', od: '🛡️ On-demand GPU', tag: 'fallback', kill: '💥 AWS takes a Spot GPU back', warn: '⚠️ 2-minute warning!', speed: 320 },
+  laptop: { spot: '🐳 kind node', od: '🐳 another kind node', tag: 'CPU', kill: '🧹 Drain a kind node (you play AWS)', warn: '⚠️ draining…', speed: 520 },
+};
+let mode = 'cloud', run, timer, spotTries = 0;
+function resetRun() {
+  run = { machines: [{ id: 1, kind: 'spot', state: 'up' }, { id: 2, kind: 'spot', state: 'up' }],
+          pods: [{ idx: 0, m: 1, saved: 0, st: 'run', skip: 0 }, { idx: 1, m: 2, saved: 0, st: 'run', skip: 0 }], next: 3 };
+  spotTries = 0;
+  msg('Two Pods, each on its own machine, each making its own share of Samples');
+  clearInterval(timer);
+  timer = setInterval(step, LABELS[mode].speed);
+  render();
+}
+const msg = t => document.getElementById('spotMsg').textContent = t;
+function step() {
+  let changed = false;
+  run.pods.forEach(p => { if (p.st === 'run' && p.saved < PER) { p.saved++; changed = true; if (p.saved === PER) p.st = 'done'; } });
+  if (changed) render();
+  if (run.pods.every(p => p.st === 'done') && !run.finished) {
+    run.finished = true;
+    msg(mode === 'cloud' ? '✅ All 24 Samples, no duplicates. Now delete the cluster 🧹' : '✅ All 24 Samples, no duplicates. Same Job file goes to EKS next');
+  }
+}
+function render() {
+  const L = LABELS[mode];
+  document.getElementById('kill').textContent = L.kill;
+  document.getElementById('machines').innerHTML = run.machines.map(m => {
+    const pod = run.pods.find(p => p.m === m.id && m.state !== 'gone');
+    const name = m.kind === 'spot' ? L.spot : L.od;
+    const tag = m.state === 'gone' ? '🪦 taken back' : m.state === 'warn' ? L.warn : (m.kind === 'od' && mode === 'cloud' ? L.tag : (mode === 'laptop' ? 'CPU' : 'cheap'));
+    const body = pod
+      ? `<div class="pod">Pod #${pod.idx} · ${pod.st === 'done' ? 'done ✅' : 'making Samples'}<div class="cells">${
+          Array.from({ length: PER }, (_, i) => `<div class="cell ${i < pod.saved ? (i < pod.skip ? 'skip' : 'saved') : ''}"></div>`).join('')}</div></div>`
+      : '<div class="waiting">empty</div>';
+    return `<div class="machine ${m.kind === 'spot' ? 'spot' : 'od'} ${m.state}"><div class="mh">${name} <small>${tag}</small></div>${body}</div>`;
+  }).join('') + run.pods.filter(p => p.st === 'lost').map(p =>
+    `<div class="machine"><div class="mh">⏳ Pod #${p.idx} <small>waiting</small></div><div class="waiting">Looking for a new machine… its ${p.saved} saved Samples are safe in storage</div></div>`).join('');
+  const total = run.pods.reduce((s, p) => s + p.saved, 0);
+  document.getElementById('cSaved').textContent = `${total} / ${PER * run.pods.length}`;
+}
+document.getElementById('kill').onclick = () => {
+  const L = LABELS[mode];
+  const victim = run.pods.find(p => p.st === 'run' && run.machines.find(m => m.id === p.m && m.kind === 'spot' && m.state === 'up'));
+  if (!victim) { msg('Nothing left on a Spot machine to take back'); return; }
+  const m = run.machines.find(x => x.id === victim.m);
+  m.state = 'warn'; render();
+  msg(mode === 'cloud' ? 'AWS wants its GPU back: 2 minutes notice (sped up here)' : 'You drain a kind node, the same thing a Spot take-back does');
+  setTimeout(() => {
+    m.state = 'gone'; victim.st = 'lost'; victim.m = null; render();
+    msg(`Pod #${victim.idx} lost its machine. Not its fault, so no retry is used up`);
+    setTimeout(() => {
+      spotTries++;
+      const kind = mode === 'laptop' ? 'od' : (spotTries % 2 === 1 ? 'od' : 'spot');
+      const nm = { id: run.next++, kind, state: 'up' };
+      run.machines.push(nm);
+      victim.m = nm.id; victim.skip = victim.saved; victim.st = 'run';
+      run.machines = run.machines.filter(x => x.state !== 'gone' || x === m);
+      render();
+      msg(mode === 'laptop'
+        ? `Pod #${victim.idx} restarts on another node and skips its ${victim.saved} saved Samples`
+        : kind === 'od'
+          ? `No Spot GPU free → on-demand fallback. Pod #${victim.idx} skips its ${victim.saved} saved Samples`
+          : `A Spot GPU was free this time. Pod #${victim.idx} skips its ${victim.saved} saved Samples`);
+    }, 1300);
+  }, 1300);
+};
+document.getElementById('rerun').onclick = resetRun;
+function setMode(m) {
+  mode = m;
+  document.getElementById('mCloud').classList.toggle('on', m === 'cloud');
+  document.getElementById('mLaptop').classList.toggle('on', m === 'laptop');
+  resetRun();
+}
+document.getElementById('mCloud').onclick = () => setMode('cloud');
+document.getElementById('mLaptop').onclick = () => setMode('laptop');
+resetRun();
+
+/* ---------------- 4. THE TRAIL ---------------- */
+const DONE = [
+  [2, '🧰', 'Tools & repo', 'Python 3.12, uv, gh, public repo'],
+  [3, '🔎', 'Game research', '4 candidates compared'],
+  [7, '🔎', 'Hosting research', 'static $0 · live $4–9/mo'],
+  [5, '🔎', 'Model research', '64×64; simple → diffusion'],
+  [8, '🔎', 'GPU research', '4-hour GPU run ≈ $2–7'],
+  [4, '🎮', 'Game & data', 'own game · 1,000 Episodes'],
+  [10, '☁️', 'GPU on Kubernetes', 'kind → EKS, Spot first'],
+];
+const OPEN = [
+  [11, '⏱️', 'Time training speed', 'ready to start'],
+  [6, '🧠', 'Pick the model', 'waits for the timing'],
+  [9, '🖥️', 'Demo & hosting', 'in progress'],
+  [12, '🏛️', 'Architecture', 'waits for demo + GPU'],
+];
+const FOG = [['📏', 'Automatic scores'], ['👥', 'Human ratings'], ['🧑‍⚖️', 'AI judge'], ['🗄️', 'Storage & versioning'],
+             ['📊', 'Statistics'], ['⌨️', 'Dashboard & CLI'], ['📦', 'Packaging the job'], ['🚀', 'Scale-up story'], ['🪜', 'Stage list']];
+const card = (cls, e, b, s, n) => n
+  ? `<a class="t ${cls}" href="${REPO}${n}" target="_blank" title="${T[n]}"><div class="e">${e}</div><b>${b}</b><span>${s}</span></a>`
+  : `<div class="t ${cls}"><div class="e">${e}</div><b>${b}</b><span>${s}</span></div>`;
+document.getElementById('trail').innerHTML =
+  `<div class="lane" style="color:var(--s3)">✅ Decided (7)</div><div class="trail">${DONE.map(d => card('done', d[1], d[2], d[3], d[0])).join('')}</div>` +
+  `<div class="lane" style="color:var(--s2)">🟡 Being decided (4)</div><div class="trail">${OPEN.map(d => card('op', d[1], d[2], d[3], d[0])).join('')}</div>` +
+  `<div class="lane" style="color:var(--dim)">🌫️ In the fog (9)</div><div class="trail">${FOG.map(f => card('fg', f[0], f[1], 'not a ticket yet')).join('')}</div>` +
+  `<div class="lane" style="color:var(--s1)">🚫 Out of scope (1)</div><div class="trail">${card('out', '🔊', 'Multimodal', 'sound, numbers or text')}</div>`;
+</script>
+</body>
+</html>

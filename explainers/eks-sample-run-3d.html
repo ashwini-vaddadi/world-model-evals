@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Sample-generation run, laptop → S3 → EKS, in 3D</title>
+<style>
+  :root {
+    --bg: #0d1024; --panel: #161a36; --line: #2a2f55; --text: #e8eaff; --dim: #8a90c0;
+    --s1: #ff6b6b; --s2: #ffd166; --s3: #06d6a0; --s4: #4cc9f0; --s5: #b69cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 50% -20%, #232a66 0%, var(--bg) 60%);
+    color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+  }
+  main { max-width: 1440px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 36px; margin: 0; letter-spacing: -0.5px; }
+  h1 span { background: linear-gradient(90deg, var(--s4), var(--s3), var(--s2), var(--s1));
+            -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { color: var(--dim); margin: 6px 0 18px; font-size: 17px; }
+  .tag b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  button, .seg label {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    padding: 8px 15px; border-radius: 999px; font: inherit; font-size: 15px; cursor: pointer; transition: .15s;
+  }
+  button:hover, .seg label:hover { border-color: var(--dim); }
+  button.go { background: linear-gradient(90deg, #5b5bf7, #9b5cf6); border: none; font-weight: 600; }
+  .seg { display: inline-flex; }
+  .seg input { display: none; }
+  .seg label { border-radius: 0; margin-left: -1px; }
+  .seg label:first-of-type { border-radius: 999px 0 0 999px; }
+  .seg label:last-of-type { border-radius: 0 999px 999px 0; }
+  .seg input:checked + label { background: #2b3170; border-color: #6c74d8; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--dim); font-size: 14px; }
+  .toggle input { accent-color: var(--s5); width: 16px; height: 16px; }
+  #scrub { flex: 1; min-width: 160px; accent-color: var(--s5); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; align-items: start; }
+  .stage { position: relative; background: #0f1330; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .stage canvas { display: block; width: 100%; }
+  .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl {
+    position: absolute; transform: translate(-50%, -100%); white-space: nowrap;
+    background: rgba(22, 26, 54, .88); border: 1px solid var(--line); color: var(--text);
+    font-size: 12px; padding: 2px 9px; border-radius: 999px; transition: opacity .3s;
+  }
+  .lbl.zone { font-size: 13px; font-weight: 600; background: rgba(43, 49, 112, .9); border-color: #6c74d8; }
+  .lbl.small { font-size: 11px; color: var(--dim); }
+  .lbl.on { border-color: #6c74d8; }
+  .tip {
+    position: absolute; pointer-events: none; display: none; max-width: 320px;
+    background: rgba(13, 16, 36, .95); border: 1px solid #6c74d8; border-radius: 12px; padding: 8px 11px; font-size: 13px;
+  }
+  .tip b { display: block; font-size: 14px; }
+  .tip code { color: var(--s2); display: block; margin: 3px 0; }
+  .hint { position: absolute; left: 12px; bottom: 10px; color: var(--dim); font-size: 12px; pointer-events: none; }
+  .where { position: absolute; right: 12px; top: 10px; font-size: 13px; font-weight: 600; pointer-events: none;
+           background: rgba(22, 26, 54, .9); border: 1px solid var(--line); padding: 4px 12px; border-radius: 999px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .stepno { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .7px; }
+  .panel h3 { margin: 4px 0 8px; font-size: 20px; line-height: 1.25; }
+  .panel p { margin: 0 0 10px; font-size: 15px; }
+  .panel p b { color: #fff; }
+  .panel p code, .card code { color: var(--s2); font-size: 13px; }
+  .code { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--s2); white-space: pre-wrap;
+          background: #10142e; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin: 6px 0 10px; }
+  .code:empty { display: none; }
+  .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+  .nums div { background: #10142e; border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px; }
+  .nums .k { color: var(--dim); font-size: 11px; }
+  .nums .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .order { border-top: 1px solid var(--line); padding-top: 10px; }
+  .order .k { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+  .order canvas { width: 100%; max-width: 300px; display: block; image-rendering: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; font-size: 14px; }
+  .card h4 { margin: 0 0 6px; font-size: 16px; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 3px 0; }
+  .card a { color: var(--s4); }
+  @media (max-width: 1050px) { .layout, .notes { grid-template-columns: 1fr; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<main>
+  <h1>One <span>Sample-generation run</span>, laptop → S3 → EKS</h1>
+  <p class="tag">Follow the Checkpoint <b>conv-001/step-050000</b> and the Eval Set <b>eval-v1</b> (seeds 900–999) through the one cloud run: from your M1 Max, into S3, through an Indexed Job on EKS, through a lost Spot node, and back to your laptop. Switch to <b>kind</b> to see the free rehearsal. Drag to orbit, scroll to zoom, hover anything.</p>
+
+  <div class="controls">
+    <span class="seg">
+      <input type="radio" name="mode" id="mEks" value="eks" checked><label for="mEks">☁️ Real run on EKS</label>
+      <input type="radio" name="mode" id="mKind" value="kind"><label for="mKind">💻 Rehearsal on kind</label>
+    </span>
+    <button id="prev">◀</button>
+    <button class="go" id="play">▶ Play</button>
+    <button id="next">▶</button>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0">
+    <button id="replay">↻ Replay step</button>
+    <button id="overview">⤢ Overview</button>
+    <label class="toggle"><input type="checkbox" id="follow" checked> Camera follows</label>
+  </div>
+
+  <div class="layout">
+    <div class="stage" id="stage">
+      <canvas id="c"></canvas>
+      <div class="labels" id="labels"></div>
+      <div class="tip" id="tip"></div>
+      <div class="where" id="where"></div>
+      <div class="hint">← → keys step · drag to orbit · right-drag to pan</div>
+    </div>
+    <aside class="panel">
+      <div class="stepno" id="stepno"></div>
+      <h3 id="title"></h3>
+      <p id="body"></p>
+      <div class="code" id="code"></div>
+      <div class="nums" id="nums"></div>
+      <div class="order">
+        <div class="k">The work order (<code>order.json</code>): 100 entries, one square each, coloured by the index that makes it</div>
+        <canvas id="orderCv" width="300" height="300"></canvas>
+        <div class="legend">
+          <span><i style="background:#4cc9f0"></i>index 0</span><span><i style="background:#06d6a0"></i>index 1</span>
+          <span><i style="background:#ffd166"></i>index 2</span><span><i style="background:#ff6b6b"></i>index 3</span>
+          <span>outline = not made · filled = in S3 · ◦ = skipped on retry · • = on the laptop</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="notes">
+    <div class="card">
+      <h4>✅ Decided, from the tickets and today's grilling</h4>
+      <ul>
+        <li>Training, scoring, ratings, the AI judge, statistics, promotion and the Dashboard all stay on the M1 Max. Only Sample generation goes to the cloud (<a href="https://github.com/ashwini-vaddadi/world-model-evals/issues/10">GPU-on-Kubernetes decision</a>).</li>
+        <li>EKS Auto Mode in a personal AWS account, made with <code>eksctl</code>; Spot first, on-demand fallback; Job → Indexed Job → Kueue; <code>backoffLimitPerIndex</code>, <code>podFailurePolicy</code> ignoring <code>DisruptionTarget</code>, <code>activeDeadlineSeconds</code>, <code>ttlSecondsAfterFinished</code>; a deliberate node-loss test; one script that always deletes the cluster.</li>
+        <li>S3 mirrors the local <code>data/</code> and <code>store/</code> layout; <code>wme push</code> / <code>wme pull</code>; upload under a temporary name then rename; skip what's already in S3; pods never touch SQLite; the bucket outlives the cluster with a 30-day rule (<a href="https://github.com/ashwini-vaddadi/world-model-evals/issues/13">storage decision</a>).</li>
+        <li>From the container-Job grilling (<a href="https://github.com/ashwini-vaddadi/world-model-evals/issues/14">ticket</a>): code-only image (x86 + CUDA for EKS, ARM + CPU for kind); a work order at <code>store/jobs/&lt;job-id&gt;/order.json</code>; pods run <code>wme worker --order …</code>; index <i>i</i> takes <code>samples[i::N]</code> with N in the order file; kind uses an S3 stand-in server, not a shared folder.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>🎨 Illustrative only</h4>
+      <ul>
+        <li><b>4 indexes on 4 machines</b> is an example; the real N and machine count aren't decided.</li>
+        <li><b>The node is lost after 10 Samples per index</b> just to make the picture clear. The real test removes a node at whatever point it happens.</li>
+        <li><b>Command flags, the JSON layout and YAML values</b> are sketches. <code>wme push</code>, <code>pull</code> and <code>worker</code> exist in the plan; their exact arguments don't yet.</li>
+        <li><b>Still open:</b> which image registry (ECR is the obvious one), how the image gets into kind, and which S3 stand-in server (MinIO's free images changed in 2025).</li>
+        <li><b>Not to scale:</b> distances, sizes and timings. On a GPU one Sample takes about a second; startup (pulling a few GB of image) takes minutes.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const POD_COL = ['#4cc9f0', '#06d6a0', '#ffd166', '#ff6b6b'];
+const NP = 4, NS = 100, PER = NS / NP;
+const q = new URLSearchParams(location.search);
+const INSTANT = q.has('instant');
+let mode = q.get('mode') === 'kind' ? 'kind' : 'eks';
+
+/* ================= renderer ================= */
+const canvas = $('c'), stageEl = $('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x0f1330);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 500);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.maxDistance = 160; controls.minDistance = 3;
+scene.add(new THREE.HemisphereLight(0xc8d0ff, 0x1a1d3a, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-12, 30, 18); scene.add(sun);
+
+/* ================= helpers ================= */
+const fadeables = [];   // { mat, owner, base }
+const pickables = [];
+function mat(color, opacity, owner) {
+  const m = new THREE.MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.65, metalness: 0.05 });
+  if (owner) fadeables.push({ mat: m, owner, base: opacity });
+  return m;
+}
+function lmat(owner, color = 0x8a90c0, op = 0.55) {
+  const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity: op });
+  if (owner) fadeables.push({ mat: m, owner, base: op });
+  return m;
+}
+function box(w, h, d, color, owner, opacity = 1, edge = 0x8a90c0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const m = new THREE.Mesh(g, mat(color, opacity, owner));
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), lmat(owner, edge)));
+  return m;
+}
+function def(obj, name, shape, desc) { obj.userData.def = { name, shape, desc }; pickables.push(obj); return obj; }
+function at(obj, x, y, z, parent = scene) { obj.position.set(x, y, z); parent.add(obj); return obj; }
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const grid = (cx, cy, cz, k, cols = 10, sp = 0.27) =>
+  V(cx + (k % cols - (cols - 1) / 2) * sp, cy, cz + (Math.floor(k / cols) - (cols - 1) / 2) * sp);
+
+/* ================= platforms ================= */
+const laptopPlat = def(at(box(19, 0.4, 13, 0x1b2050, 'laptop', 1, 0x6c74d8), -21, -0.2, 0),
+  'Your M1 Max', '32-core GPU · 64 GB · 1 TB', 'Where the project lives: training, scoring, ratings, the AI judge, statistics, SQLite and the Dashboard build.');
+const awsPlat = def(at(box(43, 0.4, 15.5, 0x2a2014, 'aws', 1, 0xf7a072), 12, -0.2, 0.25),
+  'Your personal AWS account', 'separate from the day job', 'Holds the S3 bucket, the image registry and, for a few hours, the EKS cluster. Budget alerts at $10 and $25.');
+const bigPlat = def(at(box(66, 0.4, 15.5, 0x1b2050, 'laptop', 1, 0x6c74d8), 1.5, -0.2, 0.25),
+  'Your M1 Max (kind rehearsal)', 'Docker Desktop + kind, 8–12 GB for Docker', 'In the rehearsal everything, including the cluster and the S3 stand-in, runs on the laptop. Free.');
+const pagesPlat = at(box(6, 0.3, 3, 0x161a36, 'pages', 1, 0x2a2f55), -21, -0.15, 9.6);
+const pages = def(at(box(3.2, 1.2, 0.3, 0x24292e, 'pages', 1, 0xe8eaff), -21, 0.6, 9.6),
+  'GitHub Pages: the public Dashboard', 'gh-pages branch, $0', 'A static, look-only page rebuilt and pushed after each Evaluation.');
+
+/* ================= laptop items ================= */
+const configs = new THREE.Group(); at(configs, -27, 0, -3.5);
+at(box(2, 0.08, 2.6, 0xcfd3ff, 'configs'), 0, 0.05, 0, configs);
+at(box(2, 0.08, 2.6, 0xe8eaff, 'configs'), 0.3, 0.2, 0.25, configs);
+def(configs, 'configs/ (TOML settings)', 'eval-sets/eval-v1.toml · generation settings', 'Committed settings files. The laptop reads them to build the work order; pods never see them.');
+
+const dataBlock = def(at(box(3.6, 0.6, 3.6, 0x34407a, 'data'), -27, 0.3, 2.5),
+  'data/: recorded Episodes', '1,000 Episodes · .npz + manifest', 'The game recordings. The Eval Set eval-v1 is seeds 900–999 (the light tiles on top), test Episodes the model never trained on.');
+const LAP_EP = [];
+for (let k = 0; k < NS; k++) {
+  const t = at(box(0.2, 0.06, 0.2, 0x9aa6ff, 'data', 1, 0x9aa6ff), 0, 0, 0);
+  t.position.copy(grid(-27, 0.64, 2.5, k)); LAP_EP.push(t);
+}
+
+const ckpt = def(at(box(2.2, 0.45, 1.5, 0xffd166, 'ckpt', 1, 0xfff0c0), -22, 0.25, -3.5),
+  'Checkpoint conv-001/step-050000', 'store/checkpoints/conv-001/step-050000/ → weights.pt + info.json',
+  'Trained on this laptop: the snapshot after 50,000 training steps of the Training Run conv-001. This is the Candidate.');
+
+const cliCv = document.createElement('canvas'); cliCv.width = 512; cliCv.height = 300;
+const cliTex = new THREE.CanvasTexture(cliCv); cliTex.colorSpace = THREE.SRGBColorSpace;
+const cliFront = new THREE.MeshBasicMaterial({ map: cliTex, transparent: true });
+fadeables.push({ mat: cliFront, owner: 'cli', base: 1 });
+const cliSide = mat(0x2a2f55, 1, 'cli');
+const cli = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.25, 0.2), [cliSide, cliSide, cliSide, cliSide, cliFront, cliSide]);
+def(at(cli, -22, 1.25, 2.2), 'wme (the command-line tool)', 'wme push · wme pull · wme evaluate · wme promote',
+  'You drive the whole run from here. It reads TOML and SQLite, writes the work order, and starts the Job.');
+at(box(0.3, 0.15, 0.6, 0x2a2f55, 'cli'), -22, 0.08, 2.2);
+
+const sqlite = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.4, 36), mat(0x8f7bff, 1, 'sqlite'));
+sqlite.add(new THREE.LineSegments(new THREE.EdgesGeometry(sqlite.geometry, 30), lmat('sqlite', 0xd0a8ff)));
+def(at(sqlite, -16.5, 0.7, -3.5), 'store/wme.sqlite', 'tables: checkpoints, samples, scores, …',
+  'The results store. Only the laptop writes it; pods never touch it.');
+
+const lsTray = def(at(box(3.3, 0.2, 3.3, 0x262c5e, 'lsamples'), -16.5, 0.1, 2.5),
+  'store/samples/ on the laptop', 'store/samples/<checkpoint-id>/<fingerprint>/episode_<seed>.npz', 'Where pulled Samples land, ready for scoring and rating.');
+
+const imgCrate = def(box(1.6, 1.0, 1.2, 0x5b5bf7, null, 1, 0xb69cff),
+  'The wme container image (code only)', 'Python 3.12 · wme package via uv · ENTRYPOINT wme',
+  'No Checkpoints, no Episodes, no settings inside. One image works for every Checkpoint.');
+imgCrate.visible = false; scene.add(imgCrate);
+
+/* ================= S3 bucket and registry ================= */
+const S3C = V(-3.5, 0, 1.5);
+const s3 = new THREE.Group(); at(s3, S3C.x, 0, S3C.z);
+at(box(7, 0.2, 8.4, 0x14432f, 's3', 1, 0x06d6a0), 0, 0.1, 0, s3);
+for (const [w, d, x, z] of [[7, 0.08, 0, -4.2], [7, 0.08, 0, 4.2], [0.08, 8.4, -3.5, 0], [0.08, 8.4, 3.5, 0]])
+  at(box(w, 1.4, d, 0x06d6a0, 's3', 0.12, 0x06d6a0), x, 0.9, z, s3);
+const slot = (x, z, w, d) => at(box(w, 0.04, d, 0x1d5a40, 's3', 1, 0x2e8a63), x, 0.23, z, s3);
+slot(-1.7, -2.6, 1.9, 1.5); slot(1.7, -2.6, 2.1, 2.1); slot(-1.7, 1.1, 3, 3); slot(1.7, 1.1, 3, 3);
+def(s3.children[0], 'S3 bucket', 'mirrors data/… and store/… from the laptop',
+  'Lives outside the cluster, so deleting the cluster keeps it. A 30-day rule cleans it up. Pods get access through EKS Pod Identity.');
+const S3_CKPT = V(S3C.x - 1.7, 0.45, S3C.z - 2.6), S3_ORDER = V(S3C.x + 1.7, 0.3, S3C.z - 2.6);
+const S3_EP = k => grid(S3C.x - 1.7, 0.3, S3C.z + 1.1, k);
+const S3_SM = k => grid(S3C.x + 1.7, 0.35, S3C.z + 1.1, k);
+
+const registry = def(at(box(3.6, 1, 1.6, 0x3b2f7a, 'registry', 1, 0xb69cff), -3.5, 0.5, -5.7),
+  'Image registry', 'where the image is stored', 'On EKS, probably ECR (still open). On kind, the image is loaded into the cluster from Docker Desktop.');
+const REG_TOP = V(-3.5, 1.55, -5.7);
+
+/* ================= clusters ================= */
+function clusterBox(x0, x1, owner, color) {
+  const g = new THREE.Group(), w = x1 - x0, d = 11.2, cx = (x0 + x1) / 2, cz = 1.6;
+  at(box(w, 0.12, d, 0x1d2a55, owner, 0.7, color), cx, 0.06, cz, g);
+  const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 5, d)), lmat(owner, color, 0.35));
+  at(wire, cx, 2.5, cz, g);
+  scene.add(g); return g;
+}
+const eksCluster = clusterBox(2.5, 33, 'cluster', 0x4cc9f0);
+const kindCluster = clusterBox(-8.6, 33, 'cluster', 0x06d6a0);
+def(eksCluster.children[0], 'EKS cluster (Auto Mode)', 'eksctl create cluster -f cluster.yaml',
+  'Exists only for the run. Auto Mode launches GPU machines when pods need them and installs the GPU drivers and the NVIDIA device plugin.');
+def(kindCluster.children[0], 'kind cluster', 'kind create cluster --config kind.yaml',
+  'Kubernetes running inside Docker on your laptop. Its "machines" are Docker containers. The S3 stand-in runs inside it.');
+
+const kueue = def(at(box(2.8, 0.8, 1.8, 0x6c5ce7, 'kueue', 1, 0xb69cff), 6.5, 0.5, -2.2),
+  'Kueue queue', 'LocalQueue → ClusterQueue', 'Jobs wait here until there is quota. One real queue on EKS; on kind, a two-team demo with borrowing and priority.');
+const job = def(at(box(2.8, 1, 1.8, 0x2b3170, 'job', 1, 0x6c74d8), 6.5, 0.6, 1.3),
+  'Indexed Job', 'completionMode: Indexed · completions: 4 · parallelism: 4', 'One Job, 4 indexes. Each index is a pod with its own number, 0–3.');
+
+const NODE_X = [11.6, 16.9, 22.2, 27.5];
+const NODE_P = [...NODE_X.map(x => V(x, 0, 0)), V(22.2, 0, 4.7)];   // 4 = replacement for index 2
+const nodes = [], pods = [];
+for (let i = 0; i < 5; i++) {
+  const owner = i < 4 ? 'node' + i : 'node2r';
+  const n = def(at(box(4.4, 0.5, 3.8, 0x39406e, owner, 1, 0x8a90c0), NODE_P[i].x, 0.25, NODE_P[i].z),
+    i < 4 ? 'Machine (node)' : 'Replacement machine', '', '');
+  n.scale.setScalar(0.001); n.userData.s = 0; nodes.push(n);
+  const pi = i < 4 ? i : 2;
+  const p = def(at(box(2.9, 1.2, 2.5, POD_COL[pi], i < 4 ? 'pod' + i : 'pod2r', 1, 0xffffff), NODE_P[i].x, 1.1, NODE_P[i].z),
+    `Pod for index ${pi}${i === 4 ? ' (retry)' : ''}`, `wme worker --order s3://…/order.json · JOB_COMPLETION_INDEX=${pi}`,
+    `Takes entries ${pi}, ${pi + 4}, ${pi + 8}, … of the work order: 25 Samples.`);
+  p.scale.setScalar(0.001); p.userData.s = 0; p.userData.base = new THREE.Color(POD_COL[pi]); pods.push(p);
+}
+const POD_GRID = (slotIdx, r) => grid(NODE_P[slotIdx].x, 1.92, NODE_P[slotIdx].z, r, 5, 0.32);
+
+/* ================= tokens (things that move) ================= */
+const tokens = [];
+function token(geo, color, emissive = 0) {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.5, emissive: color, emissiveIntensity: emissive }));
+  m.visible = false; m.scale.setScalar(0.001); scene.add(m);
+  const t = { m, vis: false, goal: V(0, 0, 0), spawn: V(0, 0, 0), s: 0, color: new THREE.Color(color), shrink: 0.14 };
+  tokens.push(t); return t;
+}
+const smallGeo = new THREE.BoxGeometry(0.21, 0.21, 0.21), epGeo = new THREE.BoxGeometry(0.2, 0.06, 0.2);
+const ckptCopy = token(new THREE.BoxGeometry(1.6, 0.32, 1.1), 0xffd166, 0.15);
+const imageTok = { m: imgCrate, vis: false, goal: V(0, 0, 0), spawn: V(0, 0, 0), s: 0, shrink: 0.14 }; tokens.push(imageTok);
+const orderCv = document.createElement('canvas'); orderCv.width = orderCv.height = 100;
+{ const g = orderCv.getContext('2d'); g.fillStyle = '#e8eaff'; g.fillRect(0, 0, 100, 100);
+  for (let k = 0; k < NS; k++) { g.fillStyle = POD_COL[k % NP]; g.fillRect(5 + (k % 10) * 9, 5 + Math.floor(k / 10) * 9, 8, 8); } }
+const orderTex = new THREE.CanvasTexture(orderCv); orderTex.colorSpace = THREE.SRGBColorSpace; orderTex.magFilter = THREE.NearestFilter;
+const paper = new THREE.MeshStandardMaterial({ color: 0xe8eaff });
+const orderMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 1.8),
+  [paper, paper, new THREE.MeshBasicMaterial({ map: orderTex }), paper, paper, paper]);
+orderMesh.visible = false; orderMesh.scale.setScalar(0.001); scene.add(orderMesh);
+def(orderMesh, 'order.json (the work order)', 'store/jobs/<job-id>/order.json',
+  '100 entries in a fixed order, plus N = 4. Written by the laptop; read by every pod and later by wme pull. A permanent record of what ran.');
+const orderTok = { m: orderMesh, vis: false, goal: V(0, 0, 0), spawn: V(0, 0, 0), s: 0, shrink: 0.14 }; tokens.push(orderTok);
+const epCopy = Array.from({ length: NS }, () => token(epGeo, 0x9aa6ff));
+const smS3 = Array.from({ length: NS }, (_, k) => token(smallGeo, POD_COL[k % NP], 0.25));
+const smLap = Array.from({ length: NS }, (_, k) => token(smallGeo, POD_COL[k % NP], 0.25));
+
+/* ================= flows (particles along arcs) ================= */
+const FLOW_SLOTS = 8, PER_FLOW = 7;
+const pGeo = new THREE.SphereGeometry(0.13, 12, 8);
+const flowSlots = Array.from({ length: FLOW_SLOTS }, () => ({
+  curve: null,
+  parts: Array.from({ length: PER_FLOW }, () => { const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: 0x9be7ff, transparent: true }));
+    m.visible = false; m.renderOrder = 5; scene.add(m); return m; }),
+}));
+const PT = {
+  cli: () => V(-22, 2.5, 2.2), ckpt: () => V(-22, 0.6, -3.5), data: () => V(-27, 0.8, 2.5), configs: () => V(-27, 0.4, -3.5),
+  sqlite: () => V(-16.5, 1.5, -3.5), lsamples: () => V(-16.5, 0.4, 2.5), pages: () => V(-21, 1.3, 9.6),
+  s3: () => V(S3C.x, 1.0, S3C.z), s3order: () => S3_ORDER.clone(), s3samples: () => V(S3C.x + 1.7, 0.5, S3C.z + 1.1),
+  registry: () => REG_TOP.clone(), job: () => V(6.5, 1.2, 1.3), kueue: () => V(6.5, 1, -2.2),
+  node0: () => V(NODE_X[0], 1.7, 0), node1: () => V(NODE_X[1], 1.7, 0), node2: () => V(NODE_X[2], 1.7, 0), node3: () => V(NODE_X[3], 1.7, 0),
+  node2r: () => V(22.2, 1.7, 4.7),
+};
+function setFlows(list) {
+  flowSlots.forEach((s, i) => {
+    const f = list[i];
+    if (!f) { s.curve = null; s.parts.forEach(p => p.visible = false); return; }
+    const a = PT[f[0]](), b = PT[f[1]](), mid = a.clone().add(b).multiplyScalar(0.5);
+    mid.y += 2.5 + a.distanceTo(b) * 0.12;
+    s.curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+    s.parts.forEach(p => p.material.color.set(f[2] || '#9be7ff'));
+  });
+}
+
+/* ================= the CLI screen ================= */
+function paintCli(text) {
+  const g = cliCv.getContext('2d');
+  g.fillStyle = '#0b0e22'; g.fillRect(0, 0, 512, 300);
+  g.fillStyle = '#2a2f55'; g.fillRect(0, 0, 512, 26);
+  ['#ff6b6b', '#ffd166', '#06d6a0'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(18 + i * 18, 13, 5, 0, 7); g.fill(); });
+  g.fillStyle = '#8a90c0'; g.font = '14px ui-monospace, Menlo, monospace'; g.fillText('M1 Max — wme', 210, 18);
+  g.font = '19px ui-monospace, Menlo, monospace';
+  text.split('\n').slice(0, 10).forEach((ln, i) => { g.fillStyle = ln.startsWith('$') ? '#e8eaff' : ln.startsWith('✓') ? '#06d6a0' : '#ffd166'; g.fillText(ln, 14, 54 + i * 25); });
+  cliTex.needsUpdate = true;
+}
+
+/* ================= steps ================= */
+const E = m => m === 'eks';
+const ALL_PODS = ['pod0', 'pod1', 'pod2', 'pod3'], ALL_NODES = ['node0', 'node1', 'node2', 'node3'];
+const STEPS = [
+  { t: () => 'The starting point: everything is on your laptop',
+    where: () => '💻 M1 Max',
+    b: m => `You trained the Training Run <b>conv-001</b> on your M1 Max, and it saved the Checkpoint <b>conv-001/step-050000</b>, the snapshot after 50,000 training steps. You want <b>100 Samples</b> from it, one for each Episode in the Eval Set <b>eval-v1</b> (seeds 900–999). Normally the laptop makes these itself, at about 200 frames a second. ${E(m) ? 'This walkthrough is the <b>one time</b> the same step runs on cloud GPUs, to learn and show GPU batch jobs on Kubernetes.' : 'This is the <b>free rehearsal</b>: the exact steps the EKS run will take, on a kind cluster, using the CPU.'}`,
+    code: () => 'Candidate : conv-001/step-050000\nEval Set  : eval-v1 (seeds 900–999, 100 Episodes)\nGoal      : 100 Samples',
+    cli: () => '$ wme train conv-001      # done earlier\n✓ conv-001/step-010000 … step-100000\n\n$ # next: make 100 Samples from\n$ # conv-001/step-050000 on eval-v1',
+    on: () => ['laptop', 'ckpt', 'data', 'configs', 'sqlite', 'cli'], view: () => ['laptop'] },
+
+  { t: () => 'Build one image: code only',
+    where: m => E(m) ? '💻 → 📦 registry' : '💻 → kind',
+    b: m => `One Dockerfile. The image holds <b>Python 3.12</b> and the whole <b>wme package</b> (<code>game/</code>, <code>model/</code>, <code>evals/</code>) installed with uv from the lock file, with <code>wme</code> as the command it runs. It holds <b>no Checkpoints, no Episodes and no settings</b>; those come from ${E(m) ? 'S3' : 'the S3 stand-in'} at run time, so one image works for every Checkpoint. ${E(m) ? '<code>docker buildx</code> builds the <b>x86 version with CUDA PyTorch</b> (a few GB), because the cloud GPU machines are x86, and pushes it to the image registry (ECR is the obvious choice; still open).' : '<code>docker buildx</code> builds the <b>ARM version with CPU-only PyTorch</b>, because kind runs on your M1 Max, and the image is loaded into the kind cluster (exact method still open).'}`,
+    code: m => E(m) ? '$ docker buildx build --platform linux/amd64 \\\n    -t <registry>/wme:<tag> --push .' : '$ docker buildx build --platform linux/arm64 \\\n    -t wme:<tag> --load .\n$ kind load docker-image wme:<tag>',
+    cli: m => E(m) ? '$ docker buildx build \\\n    --platform linux/amd64 --push .\n✓ wme:<tag> (x86 + CUDA PyTorch)\n✓ pushed to registry' : '$ docker buildx build \\\n    --platform linux/arm64 --load .\n✓ wme:<tag> (ARM + CPU PyTorch)\n$ kind load docker-image wme:<tag>',
+    set: { image: 'registry' },
+    flows: () => [['cli', 'registry', '#b69cff']],
+    on: () => ['cli', 'image', 'registry'], view: () => ['laptop', 'registry'] },
+
+  { t: () => 'wme push: the data goes to S3',
+    where: m => E(m) ? '💻 → 🪣 S3' : '💻 → 🪣 S3 stand-in',
+    b: m => `<code>wme push</code> uploads only what this run needs: the Candidate <b>Checkpoint</b> (<code>weights.pt</code> + <code>info.json</code>) and the <b>100 Eval Set Episodes</b>. The bucket copies your local folder layout exactly, so a file has the same path on both sides. ${E(m) ? 'The bucket lives <b>outside the cluster</b>, so deleting the cluster later keeps everything in it.' : 'Here the "bucket" is the <b>S3 stand-in</b>: a small S3-compatible server running as a pod inside kind. Your code makes the same boto3 calls; only the address in the settings changes. That way the S3 code path is tested for free.'}`,
+    code: m => `$ wme push --candidate conv-001/step-050000 --eval-set eval-v1\n  → ${E(m) ? 's3://<bucket>' : 'http://<stand-in>:9000/<bucket>'}/store/checkpoints/conv-001/step-050000/\n  → …/data/<dataset>/<split>/episode_900.npz … episode_999.npz`,
+    cli: () => '$ wme push --candidate \\\n    conv-001/step-050000 \\\n    --eval-set eval-v1\n✓ Checkpoint uploaded\n✓ 100 Episodes uploaded',
+    set: { push: true },
+    flows: () => [['ckpt', 's3', '#ffd166'], ['data', 's3', '#9aa6ff']],
+    on: () => ['ckpt', 'data', 's3', 'cli'], view: () => ['laptop', 's3'] },
+
+  { t: () => 'The laptop writes the work order',
+    where: m => E(m) ? '💻 → 🪣 S3' : '💻 → 🪣 S3 stand-in',
+    b: () => `Now the laptop decides <b>exactly what to make</b>. It reads the Eval Set file (which 100 Episodes), the TOML <b>generation settings</b> (for example the random seed), and <b>wme.sqlite</b> (none of these 100 Samples exist yet, so nothing is skipped). It writes one list of <b>100 entries in a fixed order</b>, each with its work key, Checkpoint ID, Episode seed and generation settings, plus <b>N = 4</b>. It uploads that as <code>order.json</code>. The colours on the right show the split: index <i>i</i> takes entries <i>i</i>, <i>i</i>+4, <i>i</i>+8, …`,
+    code: () => 'store/jobs/<job-id>/order.json\n{ "n_indexes": 4,\n  "samples": [\n    { "key": "…", "checkpoint": "conv-001/step-050000",\n      "eval_set": "eval-v1", "seed": 900,\n      "settings": { "seed": 0 } },\n    … 100 entries in a fixed order ] }',
+    cli: () => '$ wme run-remote …   # name TBD\n  reads eval-v1.toml, settings,\n  wme.sqlite (0 of 100 exist)\n✓ order.json: 100 entries, N = 4\n✓ uploaded to store/jobs/<job-id>/',
+    set: { order: 's3' },
+    flows: () => [['configs', 'cli', '#e8eaff'], ['sqlite', 'cli', '#b69cff'], ['cli', 's3order', '#e8eaff']],
+    on: () => ['configs', 'sqlite', 'cli', 's3'], view: () => ['laptop', 's3'] },
+
+  { t: m => E(m) ? 'Create the cluster and submit the Indexed Job' : 'Submit the same Indexed Job to kind',
+    where: m => E(m) ? '💻 → ☸️ EKS' : '💻 → ☸️ kind',
+    b: m => E(m) ? `One script does the risky part: it <b>creates the cluster</b> with <code>eksctl</code> from a config file in the repo (EKS Auto Mode, in your personal AWS account), runs the Job, and <b>always deletes the cluster</b> at the end. AWS Budgets alerts at $10 and $25 watch the bill. Then the <b>Indexed Job</b> is submitted: 4 indexes, each running the same command. It waits in a <b>Kueue queue</b> (one real queue on EKS) until there is room. Every Job has <code>activeDeadlineSeconds</code> (a hard time limit) and <code>ttlSecondsAfterFinished</code> (automatic cleanup).`
+      : `The kind cluster is <b>already running</b>, created from the cluster config file in the repo. It had to be up before <code>wme push</code>, because the S3 stand-in lives inside it. The <b>same Indexed Job</b> is submitted: 4 indexes, each running the same command, through a Kueue queue. On kind, Kueue also gets the bigger demo: two pretend teams ("research" and "evals") with quotas, borrowing and priority.`,
+    code: m => (E(m) ? '$ ./run-on-eks.sh   # create → run → always delete\n    eksctl create cluster -f cluster.yaml\n    kubectl apply -f sample-job.yaml\n\n' : '$ kubectl apply -f sample-job.yaml\n\n') +
+      'kind: Job\nspec:\n  completionMode: Indexed\n  completions: 4\n  parallelism: 4\n  backoffLimitPerIndex: …\n  podFailurePolicy: …   # see the node-loss step\n  activeDeadlineSeconds: …\n  ttlSecondsAfterFinished: …',
+    cli: m => E(m) ? '$ ./run-on-eks.sh\n  eksctl create cluster -f cluster.yaml\n✓ EKS Auto Mode cluster ready\n  kubectl apply -f sample-job.yaml\n✓ job queued in Kueue' : '$ kubectl apply -f sample-job.yaml\n✓ job queued in Kueue',
+    set: { cluster: true, job: true },
+    flows: () => [['cli', 'kueue', '#6c74d8'], ['kueue', 'job', '#6c74d8']],
+    on: () => ['cli', 'cluster', 'kueue', 'job'], view: m => E(m) ? ['laptop', 'cluster'] : ['cluster'] },
+
+  { t: m => E(m) ? 'Auto Mode brings up Spot GPU machines; pods pull the image' : 'Pods start on kind workers, on the CPU',
+    where: m => E(m) ? '📦 → ☸️ EKS (GPU)' : '☸️ kind (CPU)',
+    b: m => E(m) ? `Each pod asks for one GPU. Nothing can run them yet, so <b>EKS Auto Mode launches GPU machines</b>: <b>Spot</b> first (spare capacity, much cheaper, but AWS can take it back at short notice), <b>on-demand</b> if Spot isn't available. Auto Mode also installs the NVIDIA drivers and the <b>device plugin</b>, the piece that tells Kubernetes "this machine has a GPU". Then each machine downloads the image, a few GB. This startup takes minutes, which is why each pod makes 25 Samples instead of one.`
+      : `The kind "machines" are <b>Docker containers on your laptop</b>, so nothing gets launched and there are no GPUs: pods run on the <b>CPU</b>. That's slower, but the logic is identical. You can practise installing the NVIDIA device plugin here with a <b>fake GPU resource</b>, to understand what Auto Mode does for you on EKS.`,
+    code: m => E(m) ? 'resources:\n  limits:\n    nvidia.com/gpu: 1     # → Auto Mode: Spot G-family\n                          #   (on-demand fallback)' : '# no real GPU on kind: pods run on the CPU\n# (device-plugin practice uses a fake GPU resource)',
+    cli: m => E(m) ? '$ kubectl get nodes -w\n  4 × Spot GPU nodes … Ready\n$ kubectl get pods\n  4 pods: ContainerCreating\n  (pulling a few GB of image)' : '$ kubectl get pods\n  4 pods: Running (CPU)',
+    set: { nodes: ['up', 'up', 'up', 'up'], pods: ['pull', 'pull', 'pull', 'pull'] },
+    flows: () => [['registry', 'node0', '#b69cff'], ['registry', 'node1', '#b69cff'], ['registry', 'node2', '#b69cff'], ['registry', 'node3', '#b69cff']],
+    on: () => ['registry', 'job', ...ALL_NODES, ...ALL_PODS], view: () => ['registry', 'cluster'] },
+
+  { t: () => 'Each pod reads the work order and takes its share',
+    where: m => E(m) ? '🪣 S3 → ☸️ pods' : '🪣 stand-in → ☸️ pods',
+    b: m => `Every pod runs the same command, but Kubernetes gives each one its own number, the <b>index</b> (0–3, in the <code>JOB_COMPLETION_INDEX</code> environment variable). Each pod downloads <code>order.json</code> and takes <code>samples[i::N]</code>: index 0 gets entries 0, 4, 8, …; index 1 gets 1, 5, 9, …; <b>25 each</b>. Then it downloads the Checkpoint and its 25 Episodes from ${E(m) ? 'S3' : 'the stand-in'} and loads the model. Pods never read the TOML files or SQLite: <b>everything they need is in the order</b>.`,
+    code: () => '$ wme worker --order s3://<bucket>/store/jobs/<job-id>/order.json\n\ni    = int(os.environ["JOB_COMPLETION_INDEX"])\nmine = order["samples"][i::order["n_indexes"]]   # 25 entries',
+    cli: () => '$ kubectl logs -l job-name=…\n  [0] 25 entries, loading model\n  [1] 25 entries, loading model\n  [2] 25 entries, loading model\n  [3] 25 entries, loading model',
+    set: { pods: ['run', 'run', 'run', 'run'] },
+    flows: () => [['s3', 'node0', POD_COL[0]], ['s3', 'node1', POD_COL[1]], ['s3', 'node2', POD_COL[2]], ['s3', 'node3', POD_COL[3]]],
+    on: () => ['s3', ...ALL_PODS, ...ALL_NODES], view: () => ['s3', 'cluster'], share: true },
+
+  { t: () => 'Generate and upload, one Sample at a time',
+    where: m => E(m) ? '☸️ pods → 🪣 S3' : '☸️ pods → 🪣 stand-in',
+    b: m => `For each entry, the pod gives the Checkpoint the Episode's <b>first 4 real frames</b>, replays its recorded <b>Actions</b>, and feeds its own predictions back in until the clip is 256 frames long. That's one <b>Sample</b>. It uploads it <b>straight away</b> under a temporary name, then renames it to its real path, so a half-written file never looks finished (S3 has no true rename: it's a copy, then a delete). Before each Sample it checks whether that file already exists and skips it if so. ${E(m) ? 'On a GPU one Sample takes about a second.' : 'On the CPU it is slower; the point is to test the logic, not the speed.'}`,
+    code: () => 'store/samples/conv-001/step-050000/<fingerprint>/\n  1. upload  episode_900.npz.tmp-<random>\n  2. rename  → episode_900.npz\n  (exists already? → skip)',
+    cli: () => '$ kubectl logs -f …\n  [0] episode_900 ✓  episode_904 ✓ …\n  [1] episode_901 ✓  episode_905 ✓ …\n  [2] episode_902 ✓  episode_906 ✓ …\n  [3] episode_903 ✓  episode_907 ✓ …',
+    prog: { from: [0, 0, 0, 0], to: [10, 10, 10, 10], making: true },
+    flows: () => [0, 1, 2, 3].map(i => ['node' + i, 's3samples', POD_COL[i]]),
+    on: () => ['s3', ...ALL_PODS], view: () => ['s3', 'cluster'] },
+
+  { t: () => 'A Spot machine disappears',
+    where: m => E(m) ? '⚠️ ☸️ EKS' : '⚠️ ☸️ kind',
+    b: m => `${E(m) ? 'During the real run you <b>deliberately remove one GPU machine</b>, to prove the design copes with losing a Spot node.' : 'You rehearse the same failure for free, for example by <b>draining one kind worker</b> (<code>kubectl drain</code>), which evicts its pod.'} Index 2's pod dies <b>in the middle of a Sample</b>. That Sample was still under its temporary name, so it never counts as finished. Kubernetes marks the pod with a <b>DisruptionTarget</b> condition ("stopped by the platform, not by a bug"), and the Job's <code>podFailurePolicy</code> says to <b>ignore</b> those failures, so they don't use up index 2's retries. The other three pods carry on.`,
+    code: () => 'podFailurePolicy:\n  rules:\n  - action: Ignore\n    onPodConditions:\n    - type: DisruptionTarget',
+    cli: m => E(m) ? '$ # deliberate node-loss test\n$ kubectl delete node <gpu-node-2>\n  pod index 2: DisruptionTarget\n  → Ignore (retries not used)' : '$ kubectl drain <kind-worker-2> \\\n    --ignore-daemonsets\n  pod index 2: DisruptionTarget\n  → Ignore (retries not used)',
+    set: { nodes: ['up', 'up', 'lost', 'up'], pods: ['run', 'run', 'dead', 'run'] },
+    prog: { from: [10, 10, 10, 10], to: [16, 16, 10, 16], making: true, lost2: true },
+    flows: () => [0, 1, 3].map(i => ['node' + i, 's3samples', POD_COL[i]]),
+    on: () => ['node2', 'pod2', 'pod0', 'pod1', 'pod3'], view: () => ['cluster'] },
+
+  { t: () => 'Index 2 comes back and skips what is already done',
+    where: m => E(m) ? '☸️ EKS (retry)' : '☸️ kind (retry)',
+    b: m => `Kubernetes starts a <b>new pod for index 2</b>${E(m) ? ', and Auto Mode brings up a replacement machine (Spot again, or on-demand if Spot is gone)' : ' on another kind worker'}. The new pod reads the same <code>order.json</code> and sees the same <b>N = 4</b>, so it gets <b>exactly the same 25 entries</b>. It checks S3: <b>10 are already there</b>, so it skips those (ringed squares) and makes only the <b>remaining 15</b>. <code>backoffLimitPerIndex</code> counts retries separately per index, so one unlucky index can't fail the others.`,
+    code: () => 'index 2, attempt 2:\n  mine = samples[2::4]            # same 25 entries\n  10 already in S3  → skip\n  15 left           → generate + upload',
+    cli: () => '$ kubectl logs -f …\n  [2] retry: 25 entries\n  [2] 10 already in S3 → skip\n  [2] episode_942 ✓  episode_946 ✓ …\n  [0][1][3] finishing …',
+    set: { nodes: ['up', 'up', 'off', 'up'], pods: ['run', 'run', 'off', 'run'], repl: 'up', pod2r: 'run' },
+    prog: { from: [16, 16, 10, 16], to: [25, 25, 25, 25], making: true, skip2: 10 },
+    flows: () => [['s3', 'node2r', POD_COL[2]], ['node0', 's3samples', POD_COL[0]], ['node2r', 's3samples', POD_COL[2]], ['node3', 's3samples', POD_COL[3]]],
+    on: () => ['node2r', 'pod2r', 'pod0', 'pod1', 'pod3', 's3'], view: () => ['cluster'] },
+
+  { t: () => 'All 100 Samples are in S3, none twice',
+    where: m => E(m) ? '🪣 S3' : '🪣 stand-in',
+    b: () => `The Job is complete: <b>100 entries</b> in the order, <b>100 Sample files</b> in the bucket, none missing and <b>none made twice</b>, even though a machine disappeared halfway. That result goes into the design doc as the <b>node-loss proof</b>. <code>ttlSecondsAfterFinished</code> cleans the finished Job away.`,
+    code: () => 'order.json entries        100\nSamples in store/samples/ 100\nduplicates                  0\nindex 2 attempts            2',
+    cli: () => '$ kubectl get job\n✓ Complete  4/4 indexes\n$ # node-loss proof:\n✓ 100/100 Samples, 0 duplicates',
+    set: { pods: ['done', 'done', 'off', 'done'], pod2r: 'done' },
+    on: () => ['s3', 'job'], view: () => ['s3', 'cluster'] },
+
+  { t: m => E(m) ? 'Delete the cluster; keep the bucket' : 'Keep kind running until you pull',
+    where: m => E(m) ? '☁️ teardown' : '☸️ kind stays up',
+    b: m => E(m) ? `The script <b>deletes the cluster no matter what happened</b>, then checks for leftovers that keep costing money: <b>NAT gateways, load balancers, EBS volumes and Elastic IPs</b>. The S3 bucket survives, because it lives outside the cluster; a 30-day rule deletes its contents later. GPU time is over, so the bill stops here.`
+      : `<b>Don't delete the kind cluster yet</b>: the S3 stand-in runs inside it, so the Samples only exist there until you pull them. That's one real difference from EKS, where the bucket lives outside the cluster and survives its deletion.`,
+    code: m => E(m) ? '$ eksctl delete cluster -f cluster.yaml\n$ # leftover check:\n  NAT gateways, load balancers,\n  EBS volumes, Elastic IPs  → none' : '# kind delete cluster   ← not yet!\n# the stand-in (and the Samples) live inside it',
+    cli: m => E(m) ? '  eksctl delete cluster -f cluster.yaml\n✓ cluster deleted\n✓ no leftover NAT / LB / EBS / EIP\n✓ bucket kept (30-day rule)' : '$ # keep kind up: the stand-in\n$ # holds the Samples until pull',
+    set: m => E(m) ? { cluster: false, job: false, nodes: ['off', 'off', 'off', 'off'], pods: ['off', 'off', 'off', 'off'], repl: 'off', pod2r: 'off' } : {},
+    on: m => E(m) ? ['aws', 's3', 'cli'] : ['cluster', 's3'], view: m => E(m) ? ['laptop', 's3', 'cluster'] : ['s3', 'cluster'] },
+
+  { t: () => 'wme pull: the Samples come home',
+    where: m => E(m) ? '🪣 S3 → 💻' : '🪣 stand-in → 💻',
+    b: m => `<code>wme pull</code> reads the same <code>order.json</code>, so it knows exactly which 100 Samples to fetch. It downloads them into <code>store/samples/…</code> on the laptop and adds one row per Sample to the <code>samples</code> table in <b>wme.sqlite</b>, keyed by its work key. <b>Only the laptop ever writes SQLite.</b> From now on these Samples are reused: any later Evaluation that needs the same work key won't make them again.${E(m) ? '' : ' Now you can delete the kind cluster, or keep it for the next rehearsal.'}`,
+    code: () => '$ wme pull --job <job-id>\n  reads store/jobs/<job-id>/order.json\n  downloads 100 × episode_<seed>.npz\n  INSERT INTO samples (key, …)   # 100 rows',
+    cli: () => '$ wme pull --job <job-id>\n✓ 100 Samples downloaded\n✓ 100 rows → wme.sqlite (samples)',
+    set: { lap: 'pulling' },
+    flows: () => [['s3samples', 'lsamples', '#06d6a0'], ['cli', 'sqlite', '#b69cff']],
+    on: () => ['s3', 'lsamples', 'sqlite', 'cli'], view: () => ['laptop', 's3'] },
+
+  { t: () => 'The rest of the Evaluation happens on the laptop',
+    where: () => '💻 M1 Max → GitHub Pages',
+    b: () => `Everything after this is a normal Evaluation on your M1 Max: <b>automatic scores</b> (FVD, FID and LPIPS run on the M1 Max GPU), <b>human ratings</b> through the local rating page and a temporary tunnel, the <b>AI judge</b>, and the <b>statistics</b> that compare the Candidate with the Baseline on the same Eval Set. You decide <b>keep or drop</b> (promotion is manual), and the <b>Dashboard</b> is rebuilt and pushed to GitHub Pages. The cloud did exactly one job: making Samples.`,
+    code: () => '$ wme evaluate …    # scores, judge, statistics\n$ wme promote …     # only if you keep it\n→ Dashboard rebuilt → gh-pages branch',
+    cli: () => '$ wme evaluate --candidate \\\n    conv-001/step-050000\n✓ scores · ratings · judge · stats\n$ wme promote …   # if kept\n✓ Dashboard → GitHub Pages',
+    set: { lap: 'done', pages: true },
+    flows: () => [['cli', 'pages', '#e8eaff'], ['lsamples', 'cli', '#06d6a0']],
+    on: () => ['laptop', 'lsamples', 'sqlite', 'cli', 'pages', 'ckpt'], view: () => ['laptop', 'pages'] },
+];
+
+const BASE = { image: 'none', push: false, order: 'none', cluster: false, job: false,
+  nodes: ['off', 'off', 'off', 'off'], pods: ['off', 'off', 'off', 'off'], repl: 'off', pod2r: 'off', lap: 'none', pages: false };
+function stateAt(i, m) {
+  let S = { ...BASE }, prog = { from: [0, 0, 0, 0], to: [0, 0, 0, 0] };
+  for (let j = 0; j <= i; j++) {
+    const st = STEPS[j], set = typeof st.set === 'function' ? st.set(m) : st.set;
+    if (set) S = { ...S, ...set };
+    if (j < i && S.lap === 'pulling') S.lap = 'done';
+    prog = st.prog ? st.prog : { from: prog.to, to: prog.to };
+  }
+  if (m === 'kind') S.cluster = true;
+  return { S, prog };
+}
+
+/* ================= per-frame state from (step, u) ================= */
+function sampleState(prog, k, u) {
+  const i = k % NP, r = Math.floor(k / NP);
+  const d = prog.from[i] + (prog.to[i] - prog.from[i]) * u, done = Math.floor(d);
+  if (r < done) return 's3';
+  if (prog.lost2 && i === 2 && r === prog.from[2]) return u < 0.5 ? 'lost' : 'none';
+  if (prog.making && r === done && done < prog.to[i]) return 'pod';
+  return 'none';
+}
+const podSlot = (k, S) => (k % NP === 2 && S.repl === 'up' && Math.floor(k / NP) >= 10) ? 4 : k % NP;
+
+let idx = 0, stepT0 = 0, cur = null, playing = null;
+const STEP_ANIM = INSTANT ? 1 : 4200;
+
+function applyTokens(u) {
+  const { S, prog } = cur;
+  // image crate
+  imageTok.vis = S.image !== 'none';
+  imageTok.spawn.set(-19.2, 0.6, -0.4); imageTok.goal.copy(REG_TOP).setY(1.55);
+  // checkpoint + episode copies
+  ckptCopy.vis = S.push; ckptCopy.spawn.copy(PT.ckpt()); ckptCopy.goal.copy(S3_CKPT);
+  epCopy.forEach((t, k) => { t.vis = S.push; t.spawn.copy(LAP_EP[k].position); t.goal.copy(S3_EP(k)); });
+  // order
+  orderTok.vis = S.order !== 'none'; orderTok.spawn.copy(PT.cli()); orderTok.goal.copy(S3_ORDER);
+  // samples in S3 / in pods
+  smS3.forEach((t, k) => {
+    const st = sampleState(prog, k, u), slotI = podSlot(k, S), r = Math.floor(k / NP);
+    t.vis = st !== 'none'; t.lost = st === 'lost';
+    t.spawn.copy(POD_GRID(slotI, r));
+    t.goal.copy(st === 's3' ? S3_SM(k) : POD_GRID(slotI, r));
+  });
+  // samples on laptop
+  const pulled = S.lap === 'done' ? NS : S.lap === 'pulling' ? Math.floor(NS * clamp(u * 1.15, 0, 1)) : 0;
+  smLap.forEach((t, k) => { t.vis = k < pulled; t.spawn.copy(S3_SM(k)); t.goal.copy(grid(-16.5, 0.35, 2.5, k)); });
+}
+
+function nodeGoal(i, S) {
+  const st = i < 4 ? S.nodes[i] : S.repl;
+  return st === 'up' ? 1 : st === 'lost' ? 0.999 : 0;
+}
+function podGoal(i, S) { return i < 4 ? S.pods[i] : S.pod2r; }
+
+/* ================= labels ================= */
+const labelsEl = $('labels'), tipEl = $('tip');
+const LABELS = [];
+function label(text, pos, owner, cls = '', vis = () => true) {
+  const el = document.createElement('div'); el.className = 'lbl ' + cls; labelsEl.appendChild(el);
+  LABELS.push({ el, text, pos, owner, vis });
+}
+label(m => E(m) ? 'Your M1 Max' : 'Your M1 Max: everything in the rehearsal runs here', () => V(-21, 0.2, 7), 'laptop', 'zone');
+label(() => 'Your personal AWS account', () => V(12, 0.2, 8.4), 'aws', 'zone', () => mode === 'eks');
+label(() => 'configs/ · TOML', () => V(-27, 0.6, -3.5), 'configs');
+label(() => 'data/ · Eval Set seeds 900–999', () => V(-27, 0.9, 2.5), 'data');
+label(() => 'Checkpoint conv-001/step-050000', () => V(-22, 0.7, -3.5), 'ckpt');
+label(() => 'wme', () => V(-22, 2.6, 2.2), 'cli');
+label(() => 'wme.sqlite', () => V(-16.5, 1.6, -3.5), 'sqlite');
+label(() => 'store/samples/', () => V(-16.5, 0.5, 4.4), 'lsamples');
+label(() => 'GitHub Pages · Dashboard', () => V(-21, 1.5, 9.6), 'pages');
+label(m => E(m) ? 'S3 bucket' : 'S3 stand-in (a pod inside kind)', () => V(S3C.x, 1.7, S3C.z - 3.6), 's3', 'zone');
+label(() => 'Checkpoint', () => V(S3C.x - 1.7, 0.5, S3C.z - 3.4), 's3', 'small');
+label(() => 'order.json', () => V(S3C.x + 1.7, 0.5, S3C.z - 3.6), 's3', 'small');
+label(() => 'Eval Set Episodes', () => V(S3C.x - 1.7, 0.5, S3C.z + 2.9), 's3', 'small');
+label(() => 'Samples', () => V(S3C.x + 1.7, 0.5, S3C.z + 2.9), 's3', 'small');
+label(m => E(m) ? 'Image registry (ECR?)' : 'Docker image → kind', () => V(-3.5, 1.1, -5.7), 'registry');
+label(m => E(m) ? 'EKS cluster (Auto Mode)' : 'kind cluster', () => V(E(mode) ? 17.7 : 12, 5.1, -4), 'cluster', 'zone', () => cur?.S.cluster);
+label(() => 'Kueue queue', () => V(6.5, 1, -2.2), 'kueue', '', () => cur?.S.cluster);
+label(() => 'Indexed Job · 4 indexes', () => V(6.5, 1.2, 1.3), 'job', '', () => cur?.S.cluster && cur?.S.job);
+for (let i = 0; i < 5; i++) {
+  const pi = i < 4 ? i : 2;
+  label(() => `index ${pi}${i === 4 ? ' · retry' : ''}`,
+    () => V(NODE_P[i].x, 3.2, NODE_P[i].z), i < 4 ? 'pod' + i : 'pod2r', '', () => nodes[i].userData.s > 0.5);
+}
+
+/* ================= panel ================= */
+const ocv = $('orderCv'), og = ocv.getContext('2d');
+function paintOrder(u) {
+  const { S, prog } = cur;
+  og.clearRect(0, 0, 300, 300);
+  if (S.order === 'none') {
+    og.fillStyle = '#2a2f55'; og.font = '15px -apple-system, sans-serif'; og.textAlign = 'center';
+    og.fillText('not written yet', 150, 150); return;
+  }
+  const pulled = S.lap === 'done' ? NS : S.lap === 'pulling' ? Math.floor(NS * clamp(u * 1.15, 0, 1)) : 0;
+  for (let k = 0; k < NS; k++) {
+    const x = 4 + (k % 10) * 29.4, y = 4 + Math.floor(k / 10) * 29.4, w = 25, col = POD_COL[k % NP];
+    const st = sampleState(prog, k, u), r = Math.floor(k / NP);
+    og.lineWidth = 2; og.strokeStyle = col;
+    if (st === 's3') { og.fillStyle = col; og.fillRect(x, y, w, w); }
+    else if (st === 'pod') { og.fillStyle = col; og.globalAlpha = 0.45; og.fillRect(x, y, w, w); og.globalAlpha = 1; og.strokeRect(x + 1, y + 1, w - 2, w - 2); }
+    else if (st === 'lost') { og.strokeStyle = '#ff3b3b'; og.strokeRect(x + 1, y + 1, w - 2, w - 2);
+      og.beginPath(); og.moveTo(x + 5, y + 5); og.lineTo(x + w - 5, y + w - 5); og.moveTo(x + w - 5, y + 5); og.lineTo(x + 5, y + w - 5); og.stroke(); }
+    else { og.strokeRect(x + 1, y + 1, w - 2, w - 2); }
+    if (prog.skip2 && k % NP === 2 && r < prog.skip2) {
+      og.strokeStyle = '#ffffff'; og.lineWidth = 2; og.beginPath(); og.arc(x + w / 2, y + w / 2, 7, 0, 7); og.stroke();
+    }
+    if (k < pulled) { og.fillStyle = '#ffffff'; og.beginPath(); og.arc(x + w / 2, y + w / 2, 3.5, 0, 7); og.fill(); }
+  }
+  og.globalAlpha = 1;
+}
+function liveNums(u) {
+  const { S, prog } = cur;
+  let inS3 = 0; for (let k = 0; k < NS; k++) if (sampleState(prog, k, u) === 's3') inS3++;
+  const machines = S.nodes.filter(n => n === 'up').length + (S.repl === 'up' ? 1 : 0);
+  const pulled = S.lap === 'done' ? NS : S.lap === 'pulling' ? Math.floor(NS * clamp(u * 1.15, 0, 1)) : 0;
+  return [['Samples in ' + (E(mode) ? 'S3' : 'the stand-in'), `${inS3} / 100`], ['Made twice', '0'],
+          [E(mode) ? 'GPU machines running' : 'kind workers busy', String(machines)], ['Rows in wme.sqlite (samples)', String(pulled)]];
+}
+let numsKey = '';
+function paintNums(u) {
+  const html = liveNums(u).map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  if (html !== numsKey) { $('nums').innerHTML = html; numsKey = html; }
+}
+
+/* ================= apply a step ================= */
+let active = new Set();
+function snapBefore(i) {
+  cur = i > 0 ? stateAt(i - 1, mode) : { S: { ...BASE, cluster: mode === 'kind' }, prog: { from: [0, 0, 0, 0], to: [0, 0, 0, 0] } };
+  applyTokens(1);
+  for (const t of tokens) {
+    t.m.visible = t.vis; t.s = t.vis ? 1 : 0.001; t.m.scale.setScalar(t.s);
+    if (t.vis) t.m.position.copy(t.goal);
+  }
+  for (let k = 0; k < 5; k++) {
+    const ng = nodeGoal(k, cur.S), pg = podGoal(k, cur.S);
+    nodes[k].userData.s = ng >= 0.999 && (k < 4 ? cur.S.nodes[k] : cur.S.repl) !== 'lost' ? 1 : 0;
+    pods[k].userData.s = pg === 'off' || pg === 'dead' ? 0 : 1;
+  }
+}
+function apply(i, smooth = false) {
+  i = clamp(i, 0, STEPS.length - 1);
+  if (!(smooth && i === idx + 1)) snapBefore(i);
+  idx = i;
+  const st = STEPS[idx];
+  cur = stateAt(idx, mode);
+  stepT0 = performance.now();
+  active = new Set(st.on(mode));
+  if (active.has('s3') || active.has('aws')) active.add('s3');
+  setFlows(st.flows ? st.flows(mode) : []);
+  $('stepno').textContent = `${E(mode) ? 'Real run on EKS' : 'Rehearsal on kind'} · step ${idx + 1} of ${STEPS.length}`;
+  $('title').textContent = st.t(mode);
+  $('body').innerHTML = st.b(mode);
+  $('code').textContent = st.code ? st.code(mode) : '';
+  $('where').textContent = st.where(mode);
+  paintCli(st.cli(mode));
+  $('scrub').max = STEPS.length - 1; $('scrub').value = idx;
+  if ($('follow').checked) frame(st.view(mode));
+}
+function setMode(m) {
+  mode = m;
+  const eks = m === 'eks';
+  laptopPlat.visible = eks; awsPlat.visible = eks; bigPlat.visible = !eks;
+  eksCluster.visible = eks; kindCluster.visible = !eks;
+  apply(idx);
+}
+
+/* ================= camera ================= */
+const VIEW_DIR = new THREE.Vector3(-0.12, 0.85, 1).normalize();
+const OBJ = {
+  laptop: () => [laptopPlat], s3: () => [s3], registry: () => [registry], pages: () => [pagesPlat, pages],
+  cluster: () => [E(mode) ? eksCluster : kindCluster],
+};
+let tween = null;
+function frame(keys) {
+  const box3 = new THREE.Box3();
+  if (!keys) { box3.setFromCenterAndSize(V(1, 1, 1.5), V(66, 4, 20)); }
+  else for (const key of keys) for (const o of OBJ[key]()) box3.expandByObject(o);
+  const c = box3.getCenter(new THREE.Vector3()), size = box3.getSize(new THREE.Vector3());
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const halfW = size.x / 2 + 1, halfH = Math.max(size.y, size.z * 0.75) / 2 + 1;
+  const dist = Math.max(halfH / Math.tan(fov / 2), halfW / (Math.tan(fov / 2) * camera.aspect), 8) * 1.12;
+  tween = { t0: null, dur: INSTANT ? 1 : 1000, fromP: camera.position.clone(), fromT: controls.target.clone(),
+            toP: c.clone().addScaledVector(VIEW_DIR, dist), toT: c };
+}
+controls.addEventListener('start', () => { tween = null; });
+function resize() {
+  const w = stageEl.clientWidth, h = Math.round(clamp(w * 0.62, 420, 720));
+  renderer.setSize(w, h, false); canvas.style.height = h + 'px';
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { resize(); if ($('follow').checked) frame(STEPS[idx].view(mode)); });
+
+/* ================= hover ================= */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hits = ray.intersectObjects(pickables, true).filter(h => { let o = h.object; while (o) { if (!o.visible) return false; o = o.parent; } return true; });
+  let o = hits[0]?.object, d = null;
+  while (o && !d) { d = o.userData.def; o = o.parent; }
+  if (!d) { tipEl.style.display = 'none'; canvas.style.cursor = ''; return; }
+  canvas.style.cursor = 'help';
+  tipEl.innerHTML = `<b>${d.name}</b>${d.shape ? `<code>${d.shape}</code>` : ''}<div>${d.desc}</div>`;
+  tipEl.style.display = 'block';
+  tipEl.style.left = Math.min(e.clientX - r.left + 14, r.width - 330) + 'px';
+  tipEl.style.top = (e.clientY - r.top + 14) + 'px';
+});
+canvas.addEventListener('pointerleave', () => { tipEl.style.display = 'none'; });
+for (let i = 0; i < 5; i++) {
+  nodes[i].userData.def = { get name() { return E(mode) ? (i === 4 ? 'Replacement Spot GPU machine' : 'Spot GPU machine (EKS Auto Mode)') : 'kind worker (a Docker container)'; },
+    get shape() { return E(mode) ? 'G-family instance, 1 GPU · Spot, on-demand fallback' : 'CPU only'; },
+    get desc() { return E(mode) ? 'Launched by Auto Mode because a pod asked for nvidia.com/gpu. Spot is cheap but can be taken back at short notice.' : 'kind "machines" are Docker containers on your laptop.'; } };
+}
+registry.userData.def = { get name() { return E(mode) ? 'Image registry (probably ECR, still open)' : 'Docker Desktop image → kind'; },
+  get shape() { return E(mode) ? 'x86 + CUDA PyTorch · a few GB' : 'ARM + CPU-only PyTorch'; },
+  get desc() { return E(mode) ? 'Each GPU machine pulls the image from here once.' : 'The ARM image is loaded into the kind cluster (exact method still open).'; } };
+s3.children[0].userData.def = { get name() { return E(mode) ? 'S3 bucket' : 'S3 stand-in server (a pod inside kind)'; },
+  get shape() { return 'mirrors data/… and store/… from the laptop'; },
+  get desc() { return E(mode) ? 'Outside the cluster, so deleting the cluster keeps it. 30-day rule. Pods get access through EKS Pod Identity.' : 'Speaks the S3 protocol, so the same boto3 code runs with a different address. Tests upload, rename and skip for free.'; } };
+
+/* ================= controls ================= */
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { stopPlay(); setMode(r.value); }));
+$('prev').onclick = () => { stopPlay(); apply(idx - 1); };
+$('next').onclick = () => { stopPlay(); apply(idx + 1, true); };
+$('replay').onclick = () => { stopPlay(); apply(idx); };
+$('scrub').oninput = e => { stopPlay(); apply(+e.target.value); };
+$('overview').onclick = () => frame(null);
+$('follow').onchange = e => { if (e.target.checked) frame(STEPS[idx].view(mode)); };
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('play').textContent = '▶ Play'; } }
+$('play').onclick = () => {
+  if (playing) return stopPlay();
+  if (idx >= STEPS.length - 1) apply(0);
+  $('play').textContent = '⏸ Pause';
+  playing = setInterval(() => { if (idx >= STEPS.length - 1) stopPlay(); else apply(idx + 1, true); }, 8000);
+};
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') { stopPlay(); apply(idx + 1, true); }
+  if (e.key === 'ArrowLeft') { stopPlay(); apply(idx - 1); }
+});
+
+/* ================= render loop ================= */
+const v3 = new THREE.Vector3();
+const RED = new THREE.Color('#ff3b3b'), GREY = new THREE.Color('#39406e'), DONE = new THREE.Color('#2b3170');
+function tick(now) {
+  if (tween) {
+    tween.t0 ??= now;
+    const t = clamp((now - tween.t0) / tween.dur, 0, 1), e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    camera.position.lerpVectors(tween.fromP, tween.toP, e);
+    controls.target.lerpVectors(tween.fromT, tween.toT, e);
+    if (t >= 1) tween = null;
+  }
+  controls.update();
+  const u = clamp((now - stepT0) / STEP_ANIM, 0, 1);
+  const S = cur.S;
+  applyTokens(u);
+
+  // fading by step focus
+  const show = owner => {
+    if (owner === 'cluster' || owner === 'kueue' || owner === 'job') return S.cluster && (owner !== 'job' || S.job);
+    return true;
+  };
+  for (const f of fadeables) {
+    const on = active.has(f.owner) || (f.owner === 'aws' && E(mode));
+    let goal = show(f.owner) ? f.base * (on ? 1 : 0.28) : 0;
+    if (f.owner === 'pages' && !S.pages) goal = f.base * (on ? 1 : 0.15);
+    f.mat.opacity += (goal - f.mat.opacity) * 0.12;
+  }
+  eksCluster.visible = E(mode); kindCluster.visible = !E(mode);
+  kueue.visible = S.cluster; job.visible = S.cluster && S.job;
+
+  // nodes and pods
+  for (let i = 0; i < 5; i++) {
+    const n = nodes[i], p = pods[i];
+    const ng = nodeGoal(i, S), lost = (i < 4 ? S.nodes[i] : S.repl) === 'lost';
+    const target = lost ? (u < 0.45 ? 1 : 0) : ng;
+    n.userData.s += (target - n.userData.s) * (lost ? 0.08 : 0.1);
+    n.scale.setScalar(Math.max(0.001, n.userData.s)); n.visible = n.userData.s > 0.01;
+    n.material.color.copy(lost ? RED : GREY);
+    const pg = podGoal(i, S);
+    const pTarget = pg === 'off' ? 0 : pg === 'dead' ? (u < 0.45 ? 1 : 0) : 1;
+    p.userData.s += (pTarget - p.userData.s) * 0.1;
+    p.scale.setScalar(Math.max(0.001, p.userData.s)); p.visible = p.userData.s > 0.01;
+    p.material.color.copy(pg === 'dead' ? RED : pg === 'done' ? DONE : p.userData.base);
+    p.material.opacity = pg === 'pull' ? 0.35 + 0.25 * Math.sin(now / 200) : p.material.opacity;
+  }
+
+  // tokens
+  for (const t of tokens) {
+    if (t.vis) {
+      if (!t.m.visible) { t.m.visible = true; t.m.position.copy(t.spawn); t.s = 0.001; }
+      t.s += (1 - t.s) * 0.15;
+      t.m.position.lerp(t.goal, 0.075);
+      if (t.color) t.m.material.color.copy(t.lost ? RED : t.color);
+      if (t.lost) t.m.rotation.y += 0.1; else t.m.rotation.y = 0;
+    } else if (t.m.visible) {
+      t.s += (0 - t.s) * t.shrink;
+      if (t.s < 0.02) { t.m.visible = false; t.s = 0.001; }
+    }
+    t.m.scale.setScalar(Math.max(0.001, t.s));
+  }
+
+  // flows
+  for (const s of flowSlots) {
+    if (!s.curve) continue;
+    s.parts.forEach((p, i) => { p.visible = true; const w = ((now * 0.00028) + i / PER_FLOW) % 1;
+      p.position.copy(s.curve.getPoint(w)); p.material.opacity = Math.sin(w * Math.PI); });
+  }
+
+  paintOrder(u); paintNums(u);
+  renderer.render(scene, camera);
+
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  for (const L of LABELS) {
+    v3.copy(L.pos()).project(camera);
+    const inView = v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && L.vis();
+    const on = active.has(L.owner) || L.el.classList.contains('zone');
+    L.el.style.display = inView ? '' : 'none';
+    L.el.textContent = L.text(mode);
+    L.el.style.opacity = on ? 1 : 0.4;
+    L.el.classList.toggle('on', active.has(L.owner));
+    L.el.style.left = ((v3.x + 1) / 2 * w) + 'px';
+    L.el.style.top = ((1 - v3.y) / 2 * h) + 'px';
+  }
+  requestAnimationFrame(tick);
+}
+
+resize();
+if (mode === 'kind') $('mKind').checked = true;
+camera.position.set(-4, 40, 48); controls.target.set(0, 0, 1);
+idx = clamp(+(q.get('step') || 1) - 1, 0, STEPS.length - 1);
+setMode(mode);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

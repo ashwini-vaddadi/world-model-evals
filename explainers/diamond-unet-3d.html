@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the DIAMOND U-Net, in 3D</title>
+<style>
+  :root {
+    --bg: #0d1024; --panel: #161a36; --line: #2a2f55; --text: #e8eaff; --dim: #8a90c0;
+    --s1: #ff6b6b; --s2: #ffd166; --s3: #06d6a0; --s4: #4cc9f0; --s5: #b69cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 50% -20%, #232a66 0%, var(--bg) 60%);
+    color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+  }
+  main { max-width: 1440px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 36px; margin: 0; letter-spacing: -0.5px; }
+  h1 span { background: linear-gradient(90deg, var(--s4), var(--s5), var(--s1), var(--s2));
+            -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { color: var(--dim); margin: 6px 0 18px; font-size: 17px; }
+  .tag b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  button, .seg label {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    padding: 8px 15px; border-radius: 999px; font: inherit; font-size: 15px; cursor: pointer; transition: .15s;
+  }
+  button:hover, .seg label:hover { border-color: var(--dim); }
+  button.go { background: linear-gradient(90deg, #5b5bf7, #9b5cf6); border: none; font-weight: 600; }
+  .seg { display: inline-flex; }
+  .seg input { display: none; }
+  .seg label { border-radius: 0; margin-left: -1px; }
+  .seg label:first-of-type { border-radius: 999px 0 0 999px; }
+  .seg label:last-of-type { border-radius: 0 999px 999px 0; }
+  .seg input:checked + label { background: #2b3170; border-color: #6c74d8; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--dim); font-size: 14px; }
+  .toggle input { accent-color: var(--s5); width: 16px; height: 16px; }
+  #scrub { flex: 1; min-width: 160px; accent-color: var(--s5); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+  .stage { position: relative; background: #0f1330; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .stage canvas { display: block; width: 100%; }
+  .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl {
+    position: absolute; transform: translate(-50%, -100%); white-space: nowrap;
+    background: rgba(22, 26, 54, .88); border: 1px solid var(--line); color: var(--text);
+    font-size: 12px; padding: 2px 9px; border-radius: 999px; transition: opacity .3s;
+  }
+  .lbl small { color: var(--dim); margin-left: 4px; }
+  .lbl.on { border-color: #6c74d8; }
+  .tip {
+    position: absolute; pointer-events: none; display: none; max-width: 300px;
+    background: rgba(13, 16, 36, .95); border: 1px solid #6c74d8; border-radius: 12px; padding: 8px 11px; font-size: 13px;
+  }
+  .tip b { display: block; font-size: 14px; }
+  .tip code { color: var(--s2); }
+  .hint { position: absolute; left: 12px; bottom: 10px; color: var(--dim); font-size: 12px; pointer-events: none; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .stepno { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .7px; }
+  .panel h3 { margin: 4px 0 8px; font-size: 20px; line-height: 1.25; }
+  .panel p { margin: 0 0 10px; font-size: 15px; }
+  .panel p b { color: #fff; }
+  .shape { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--s2);
+           background: #10142e; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin: 6px 0 10px; }
+  .shape:empty { display: none; }
+  .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+  .nums div { background: #10142e; border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px; }
+  .nums .k { color: var(--dim); font-size: 11px; }
+  .nums .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+  .fr { text-align: center; font-size: 11px; color: var(--dim); }
+  .fr canvas { width: 58px; height: 58px; image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--line); display: block; }
+  .fr.big canvas { width: 84px; height: 84px; }
+  .fr .a { color: var(--text); font-size: 15px; height: 18px; }
+  .gap { width: 100%; height: 0; }
+
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; font-size: 14px; }
+  .card h4 { margin: 0 0 6px; font-size: 16px; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 3px 0; }
+  .card code { color: var(--s2); }
+  @media (max-width: 1050px) { .layout, .notes { grid-template-columns: 1fr; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<main>
+  <h1>Inside the <span>DIAMOND U-Net</span>, in 3D</h1>
+  <p class="tag">One example from your game goes in, and you follow it through <b>every layer</b>, either for <b>one training step</b> or until the model has <b>generated the final frame</b>. Drag to orbit, scroll to zoom, hover any block.</p>
+
+  <div class="controls">
+    <span class="seg">
+      <input type="radio" name="mode" id="mTrain" value="train" checked><label for="mTrain">🎓 One training step</label>
+      <input type="radio" name="mode" id="mGen" value="gen"><label for="mGen">🎬 Generate a frame</label>
+    </span>
+    <button id="prev">◀</button>
+    <button class="go" id="play">▶ Play</button>
+    <button id="next">▶</button>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0">
+    <button id="overview">⤢ Overview</button>
+    <label class="toggle"><input type="checkbox" id="follow" checked> Camera follows</label>
+    <label class="toggle"><input type="checkbox" id="showSkips" checked> Skip connections</label>
+    <label class="toggle"><input type="checkbox" id="showCond" checked> Conditioning wires</label>
+  </div>
+
+  <div class="layout">
+    <div class="stage" id="stage">
+      <canvas id="c"></canvas>
+      <div class="labels" id="labels"></div>
+      <div class="tip" id="tip"></div>
+      <div class="hint">← → keys step · drag to orbit · right-drag to pan</div>
+    </div>
+    <aside class="panel">
+      <div class="stepno" id="stepno"></div>
+      <h3 id="title"></h3>
+      <p id="body"></p>
+      <div class="shape" id="shape"></div>
+      <div class="nums" id="nums"></div>
+      <div class="strip">
+        <div class="fr"><canvas id="pc0" width="64" height="64"></canvas><div class="a" id="pa0"></div>t−3</div>
+        <div class="fr"><canvas id="pc1" width="64" height="64"></canvas><div class="a" id="pa1"></div>t−2</div>
+        <div class="fr"><canvas id="pc2" width="64" height="64"></canvas><div class="a" id="pa2"></div>t−1</div>
+        <div class="fr"><canvas id="pc3" width="64" height="64"></canvas><div class="a" id="pa3"></div>t</div>
+        <div class="gap"></div>
+        <div class="fr big"><canvas id="pNoisy" width="64" height="64"></canvas>Noisy input</div>
+        <div class="fr big"><canvas id="pGuess" width="64" height="64"></canvas><span id="pGuessLbl">Model's guess</span></div>
+        <div class="fr big"><canvas id="pTarget" width="64" height="64"></canvas><span id="pTargetLbl">Real next frame</span></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="notes">
+    <div class="card">
+      <h4>✅ Exact, from your timing script and the DIAMOND paper</h4>
+      <ul>
+        <li>The layer list and order, every shape, and channel counts: 15 in, 64 inside, 3 out; 4 levels (64, 32, 16, 8); 2 ResBlocks per level on the way down and up, plus a middle block. That's 17 ResBlocks and about 3.3M weights.</li>
+        <li>Which encoder block feeds which decoder block through a skip connection (last saved, first used).</li>
+        <li>The conditioning path: noise level → Fourier features (256), 4 Actions → 4 × 64 embedding, joined to 512 → MLP → 256, and fed into every ResBlock's adaptive group norm.</li>
+        <li>The EDM formulas (<code>c_in</code>, <code>c_skip</code>, <code>c_out</code>, σ<sub>data</sub> = 0.5), the training noise draw, the loss, and the 3-step sampling schedule σ = 5 → 1 → 0.2 → 0 with Euler steps. All the numbers shown are computed live.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>🎨 Illustrative only</h4>
+      <ul>
+        <li><b>The pictures on the feature maps</b> are simple filters (colour, edges, blobs) of the game frames, not activations from a trained network. They show where information sits, not what a real filter learns.</li>
+        <li><b>The model's guesses</b> are blurred copies of the real frame, blurrier at high noise. They stand in for a trained model, so the Euler steps and the loss use real formulas on a pretend guess.</li>
+        <li>Only 12 of the 64 channels are drawn per block, and only 32 of the 256 numbers per vector.</li>
+        <li>The game frames are a mock of your planned game (player, ball, coin, walls).</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ================= data: a mock Episode from the game ================= */
+const N = 64, NN = N * N, SD = 0.5;
+const ACT_ICON = ['·', '↑', '↓', '←', '→'];
+const ACT_NAME = ['do nothing', 'up', 'down', 'left', 'right'];
+
+function mulberry(seed) {
+  return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function gauss(n, seed) {
+  const r = mulberry(seed), a = new Float32Array(n);
+  for (let i = 0; i < n; i += 2) {
+    const m = Math.sqrt(-2 * Math.log(1 - r())), v = 2 * Math.PI * r();
+    a[i] = m * Math.cos(v); if (i + 1 < n) a[i + 1] = m * Math.sin(v);
+  }
+  return a;
+}
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function simulate() {
+  const p = { x: 12, y: 34 }, b = { x: 36, y: 14, vx: 3, vy: 2 }, coin = { x: 47, y: 44 };
+  const acts = [4, 4, 1, 4, 4], states = [];
+  for (let t = 0; t < 6; t++) {
+    states.push({ p: { ...p }, b: { ...b }, coin: { ...coin } });
+    const a = acts[t] ?? 0, d = 3;
+    if (a === 1) p.y -= d; if (a === 2) p.y += d; if (a === 3) p.x -= d; if (a === 4) p.x += d;
+    p.x = clamp(p.x, 2, N - 8); p.y = clamp(p.y, 2, N - 8);
+    b.x += b.vx; b.y += b.vy;
+    if (b.x < 5 || b.x > N - 6) { b.vx *= -1; b.x = clamp(b.x, 5, N - 6); }
+    if (b.y < 5 || b.y > N - 6) { b.vy *= -1; b.y = clamp(b.y, 5, N - 6); }
+  }
+  return { states, acts };
+}
+function render(s) {
+  const a = new Float32Array(3 * NN);
+  const put = (x, y, c) => { if (x < 0 || y < 0 || x >= N || y >= N) return;
+    for (let k = 0; k < 3; k++) a[k * NN + y * N + x] = c[k] / 127.5 - 1; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const wall = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+    put(x, y, wall ? [118, 124, 170] : [24, 28, 54]);
+  }
+  for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++)
+    if (Math.abs(x) + Math.abs(y) <= 2) put(s.coin.x + x, s.coin.y + y, [255, 209, 102]);
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) put(s.p.x + x, s.p.y + y, [76, 201, 240]);
+  for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++)
+    if (x * x + y * y <= 7) put(Math.round(s.b.x) + x, Math.round(s.b.y) + y, [255, 107, 107]);
+  return a;
+}
+const op = (a, b, f) => { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], b ? b[i] : 0, i); return o; };
+function blur(a, passes) {
+  let cur = a;
+  for (let p = 0; p < passes; p++) {
+    const o = new Float32Array(cur.length);
+    for (let c = 0; c < 3; c++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let s = 0, n = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const yy = y + j, xx = x + i; if (yy < 0 || xx < 0 || yy >= N || xx >= N) continue;
+        s += cur[c * NN + yy * N + xx]; n++;
+      }
+      o[c * NN + y * N + x] = s / n;
+    }
+    cur = o;
+  }
+  return cur;
+}
+const cSkip = s => SD * SD / (s * s + SD * SD);
+const cOut = s => s * SD / Math.sqrt(s * s + SD * SD);
+const cIn = s => 1 / Math.sqrt(s * s + SD * SD);
+
+/* Stand-in for a trained network: blurrier when the noise is high (the model is less sure). */
+function guessFrom(tgt, s, extra, seed) {
+  const e = Math.min(0.95, s / (s + 0.8) + extra);
+  const b = blur(tgt, 2 + Math.round(4 * e)), n = gauss(3 * NN, seed);
+  return op(tgt, b, (t, bb, i) => t * (1 - e) + bb * e + n[i] * 0.04 * e);
+}
+
+const sim = simulate();
+const frames = sim.states.map(render);
+const ctxReal = frames.slice(0, 4), target = frames[4];
+const ctxActs = sim.acts.slice(0, 4), nextActs = sim.acts.slice(1, 5);
+
+// Training example
+const SIG_T = 0.6;
+const noiseT = gauss(3 * NN, 7);
+const noisyT = op(target, noiseT, (t, n) => t + SIG_T * n);
+const guessT = guessFrom(target, SIG_T, 0.18, 21);
+const rawT = op(guessT, noisyT, (g, x) => (g - cSkip(SIG_T) * x) / cOut(SIG_T));
+const pixErr = guessT.reduce((s, g, i) => s + (g - target[i]) ** 2, 0) / guessT.length;
+const lossT = pixErr / cOut(SIG_T) ** 2;
+
+// Generation: 3 Euler steps, sigma 5 -> 1 -> 0.2 -> 0
+const SIGS = [5, 1, 0.2, 0];
+const xs = [op(gauss(3 * NN, 11), null, n => n * SIGS[0])], gs = [], raws = [];
+for (let k = 0; k < 3; k++) {
+  const g = guessFrom(target, SIGS[k], 0, 31 + k);
+  gs.push(g);
+  raws.push(op(g, xs[k], (gg, x) => (gg - cSkip(SIGS[k]) * x) / cOut(SIGS[k])));
+  xs.push(op(xs[k], g, (x, gg) => x + (x - gg) / SIGS[k] * (SIGS[k + 1] - SIGS[k])));
+}
+const finalFrame = xs[3];
+
+/* ================= three.js scene ================= */
+const canvas = document.getElementById('c');
+const stageEl = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x0f1330);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.maxDistance = 140; controls.minDistance = 2;
+
+const LEVEL_Y = [0, -3.4, -6.4, -8.8];
+const LEVEL_SIZE = [3, 2.1, 1.5, 1.05];
+const RES = [64, 32, 16, 8];
+const PLANE_ROT = -0.75, FEAT_PLANES = 12, FEAT_GAP = 0.07;
+const COOL = ['#4cc9f0', '#06d6a0', '#7aa2ff'], WARM = ['#ffd166', '#ff6b6b', '#f7a072'], VIOLET = ['#b69cff', '#d0a8ff', '#8f7bff'];
+
+const DEFS = [
+  { id: 'ctx', kind: 'ctx', x: -28, lv: 0, size: 2.6, gap: 0.8, tag: '4 Context frames', name: '4 Context frames',
+    shape: '4 × (3 × 64 × 64)', desc: 'The last 4 screens of the game, as red/green/blue numbers between −1 and 1.' },
+  { id: 'noisy', kind: 'rgb', x: -23.2, lv: 0, size: 2.8, tag: 'Noisy next frame', name: 'Noisy next frame',
+    shape: '3 × 64 × 64', desc: 'The frame the model has to clean up: the real next frame plus noise when training, pure noise when generating.' },
+  { id: 'input', kind: 'chan', x: -20, lv: 0, size: 3, gap: 0.08, tag: 'Input stack', sub: '15×64×64', name: 'Input stack',
+    shape: '15 × 64 × 64', desc: '3 channels of the (scaled) noisy frame + 12 channels of Context, stacked like sheets of paper.' },
+  { id: 'conv_in', kind: 'feat', x: -16.8, lv: 0, tag: 'conv_in', sub: '64×64×64', name: 'conv_in (first convolution)',
+    shape: '15 → 64 channels, 64 × 64', desc: 'A 3×3 filter bank turns 15 input sheets into 64 feature sheets.' },
+  { id: 'd0a', kind: 'res', side: 'enc', x: -14.6, lv: 0 }, { id: 'd0b', kind: 'res', side: 'enc', x: -12.6, lv: 0 },
+  { id: 'd1a', kind: 'res', side: 'enc', x: -10.6, lv: 1 }, { id: 'd1b', kind: 'res', side: 'enc', x: -9.0, lv: 1 },
+  { id: 'd2a', kind: 'res', side: 'enc', x: -7.2, lv: 2 }, { id: 'd2b', kind: 'res', side: 'enc', x: -5.9, lv: 2 },
+  { id: 'd3a', kind: 'res', side: 'enc', x: -4.2, lv: 3 }, { id: 'd3b', kind: 'res', side: 'enc', x: -3.0, lv: 3 },
+  { id: 'mid', kind: 'res', side: 'mid', x: -0.4, lv: 3 },
+  { id: 'u3a', kind: 'res', side: 'dec', x: 1.8, lv: 3 }, { id: 'u3b', kind: 'res', side: 'dec', x: 3.0, lv: 3 },
+  { id: 'u2a', kind: 'res', side: 'dec', x: 4.7, lv: 2 }, { id: 'u2b', kind: 'res', side: 'dec', x: 6.0, lv: 2 },
+  { id: 'u1a', kind: 'res', side: 'dec', x: 7.8, lv: 1 }, { id: 'u1b', kind: 'res', side: 'dec', x: 9.4, lv: 1 },
+  { id: 'u0a', kind: 'res', side: 'dec', x: 11.4, lv: 0 }, { id: 'u0b', kind: 'res', side: 'dec', x: 13.4, lv: 0 },
+  { id: 'out', kind: 'raw', x: 15.9, lv: 0, size: 3, gap: 0.28, tag: 'Raw output F', sub: '3×64×64', name: 'Raw output F',
+    shape: 'GroupNorm → SiLU → 3×3 conv: 64 → 3 channels', desc: 'What the network itself outputs. EDM then mixes it with the noisy input to make the guess.' },
+  { id: 'guess', kind: 'rgb', x: 19.2, lv: 0, size: 3.2, tag: "Model's guess", name: "Model's guess of the clean frame",
+    shape: 'guess = c_skip · noisy + c_out · F', desc: 'The denoised frame: what the model thinks the next screen is.' },
+  { id: 'target', kind: 'rgb', x: 23.6, lv: 0, size: 3.2, tag: 'Real next frame', name: 'Real next frame',
+    shape: '3 × 64 × 64', desc: 'The answer from the recorded Episode. Used for the loss in training; never shown to the model.' },
+];
+for (const d of DEFS) if (d.kind === 'res') {
+  const r = RES[d.lv];
+  const where = d.side === 'enc' ? 'Encoder' : d.side === 'dec' ? 'Decoder' : 'Middle';
+  d.size = LEVEL_SIZE[d.lv]; d.gap = FEAT_GAP;
+  d.tag = d.side === 'mid' ? 'Middle block' : `ResBlock ${r}×${r}`;
+  d.name = `${where} ResBlock (${d.id})`;
+  d.shape = d.side === 'dec' ? `in 128 (64 + 64 skip) → out 64 channels, ${r} × ${r}` : `64 → 64 channels, ${r} × ${r}`;
+  d.desc = 'Norm (scaled & shifted by the conditioning vector) → SiLU → 3×3 conv, twice, plus a shortcut that adds the input back.'
+    + (d.side === 'enc' ? ' Its output is also saved as a skip connection.' : '')
+    + (d.side === 'dec' ? ' Takes the saved skip from the matching encoder block.' : '');
+}
+const ENC = ['d0a', 'd0b', 'd1a', 'd1b', 'd2a', 'd2b', 'd3a', 'd3b'];
+const DEC = ['u3a', 'u3b', 'u2a', 'u2b', 'u1a', 'u1b', 'u0a', 'u0b'];
+const RESBLOCKS = [...ENC, 'mid', ...DEC];
+const SKIPS = [['d3b', 'u3a'], ['d3a', 'u3b'], ['d2b', 'u2a'], ['d2a', 'u2b'], ['d1b', 'u1a'], ['d1a', 'u1b'], ['d0b', 'u0a'], ['d0a', 'u0b']];
+const UNET_PATH = ['noisy', 'input', 'conv_in', ...ENC, 'mid', ...DEC, 'out', 'guess'];
+
+const T = {};            // id -> { def, group, planes:[{mesh, edge, canvas, ctx, tex}], center, top }
+const pickables = [];
+const fadeables = [];    // { mat, owner, base }
+
+function makePlane(def, i, res, w) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = res;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w), mat);
+  mesh.rotation.y = PLANE_ROT; mesh.position.x = i * (def.gap || 0);
+  mesh.renderOrder = 1;
+  const emat = new THREE.LineBasicMaterial({ color: 0x8a90c0, transparent: true, opacity: 0.5 });
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), emat);
+  mesh.add(edge);
+  fadeables.push({ mat, owner: def.id, base: 0.95 }, { mat: emat, owner: def.id, base: 0.55 });
+  pickables.push(mesh);
+  return { mesh, edge, emat, canvas: cv, ctx, tex };
+}
+
+for (const d of DEFS) {
+  const g = new THREE.Group(); g.position.set(d.x, LEVEL_Y[d.lv], 0); g.userData.def = d;
+  const planes = [];
+  const n = d.kind === 'ctx' ? 4 : d.kind === 'chan' ? 15 : d.kind === 'raw' ? 3 : d.kind === 'rgb' ? 1 : FEAT_PLANES;
+  const res = (d.kind === 'feat' || d.kind === 'res') ? RES[d.lv] : 64;
+  const size = d.size || LEVEL_SIZE[d.lv];
+  for (let i = 0; i < n; i++) { const p = makePlane(d, i, res, size); g.add(p.mesh); planes.push(p); }
+  scene.add(g);
+  const box = new THREE.Box3().setFromObject(g);
+  T[d.id] = { def: d, group: g, planes, res, center: box.getCenter(new THREE.Vector3()),
+              top: new THREE.Vector3(box.getCenter(new THREE.Vector3()).x, box.max.y, 0) };
+}
+
+/* spine: thin lines showing the data path */
+const spineMat = new THREE.LineBasicMaterial({ color: 0x3a4080, transparent: true, opacity: 0.8 });
+function addLine(points, mat) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), mat); scene.add(l); return l; }
+addLine([T.ctx.center, T.input.center], spineMat);
+for (let i = 1; i < UNET_PATH.length; i++) addLine([T[UNET_PATH[i - 1]].center, T[UNET_PATH[i]].center], spineMat);
+const lossLine = addLine([T.guess.center, T.target.center], new THREE.LineDashedMaterial({ color: 0xff6b6b, dashSize: 0.25, gapSize: 0.15, transparent: true, opacity: 0.0 }));
+lossLine.computeLineDistances();
+
+/* skip connections */
+const skipObjs = [];
+for (const [a, b] of SKIPS) {
+  const pa = T[a].top.clone(), pb = T[b].top.clone();
+  const lv = T[a].def.lv, span = pb.x - pa.x;
+  const mid = new THREE.Vector3((pa.x + pb.x) / 2, Math.max(pa.y, pb.y) + 1.0 + span * 0.15, 0);
+  const curve = new THREE.QuadraticBezierCurve3(pa, mid, pb);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x06d6a0, transparent: true, opacity: 0.35, depthWrite: false });
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.035, 6, false), mat);
+  scene.add(tube); skipObjs.push({ a, b, mat, tube, lv });
+}
+
+/* conditioning: noise level + Actions -> one 256-number vector -> every ResBlock */
+const COND_Z = -7;
+const cond = new THREE.Group(); scene.add(cond);
+const cube = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+const condParts = {};
+function cubeRow(id, n, cols, x0, y0, step = 0.27) {
+  const arr = [];
+  for (let i = 0; i < n; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x334, transparent: true, opacity: 0.95 });
+    const m = new THREE.Mesh(cube, mat);
+    m.position.set(x0 + (i % cols) * step, y0 - Math.floor(i / cols) * step, COND_Z);
+    m.userData.def = condDefs[id]; cond.add(m); pickables.push(m);
+    fadeables.push({ mat, owner: 'cond', base: 0.95 });
+    arr.push(m);
+  }
+  condParts[id] = arr; return arr;
+}
+const condDefs = {
+  sigma: { name: 'Noise level σ', shape: 'c_noise = ln(σ) / 4', desc: 'How much noise is on the noisy frame. The model has to know, so it knows how hard to clean.' },
+  fourier: { name: 'Fourier features (32 of 256 drawn)', shape: 'cos & sin of 2π · c_noise · f, for 128 fixed random f', desc: 'Turns the single noise number into 256 wavy numbers that are easier for a network to use.' },
+  acts: { name: 'Actions, one-hot (4 × 5)', shape: '4 Actions, each one of 5', desc: 'The Actions pressed on each of the 4 Context frames. The last one is what makes the next frame happen.' },
+  emb: { name: 'Action embeddings (8 of 64 drawn per Action)', shape: '4 × 64 = 256 numbers', desc: 'A learned list of 64 numbers for each Action: the model\'s own "meaning" of up, down, left, right, nothing.' },
+  mlp: { name: 'Conditioning MLP', shape: '512 → 256 → SiLU → 256', desc: 'A small fully connected network that blends noise level and Actions into one vector.' },
+  condvec: { name: 'Conditioning vector (32 of 256 drawn)', shape: '256 numbers', desc: 'Sent to every ResBlock. Each block turns it into a scale and shift for its group norm (adaptive group normalisation).' },
+};
+const sigmaCv = document.createElement('canvas'); sigmaCv.width = 256; sigmaCv.height = 96;
+const sigmaTex = new THREE.CanvasTexture(sigmaCv); sigmaTex.colorSpace = THREE.SRGBColorSpace;
+const sigmaMat = new THREE.MeshBasicMaterial({ map: sigmaTex, transparent: true });
+const sigmaChip = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.72), sigmaMat);
+sigmaChip.position.set(-14.6, 10.7, COND_Z); sigmaChip.userData.def = condDefs.sigma;
+cond.add(sigmaChip); pickables.push(sigmaChip); fadeables.push({ mat: sigmaMat, owner: 'cond', base: 1 });
+cubeRow('fourier', 32, 16, -12.2, 10.9);
+cubeRow('acts', 20, 4, -15.3, 9.0, 0.3);
+cubeRow('emb', 32, 8, -12.2, 9.0);
+const mlpMat = new THREE.MeshBasicMaterial({ color: 0xb69cff, transparent: true, opacity: 0.25, depthWrite: false });
+const mlp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 0.6), mlpMat);
+mlp.position.set(-6.2, 9.6, COND_Z); mlp.userData.def = condDefs.mlp;
+mlp.add(new THREE.LineSegments(new THREE.EdgesGeometry(mlp.geometry), new THREE.LineBasicMaterial({ color: 0xb69cff })));
+cond.add(mlp); pickables.push(mlp); fadeables.push({ mat: mlpMat, owner: 'cond', base: 0.35 });
+cubeRow('condvec', 32, 16, -3.8, 9.75);
+const condLineMat = new THREE.LineBasicMaterial({ color: 0x6c5ce7, transparent: true, opacity: 0.6 });
+for (const [a, b] of [[[-14.6, 10.7], [-12.3, 10.75]], [[-14.4, 8.4], [-12.3, 8.6]], [[-8, 10.75], [-6.9, 9.9]], [[-10.2, 8.6], [-6.9, 9.3]], [[-5.5, 9.6], [-3.9, 9.6]]])
+  addLine([new THREE.Vector3(...a, COND_Z), new THREE.Vector3(...b, COND_Z)], condLineMat);
+const condHub = new THREE.Vector3(-1.8, 9.4, COND_Z);
+const wireMat = new THREE.LineBasicMaterial({ color: 0xb69cff, transparent: true, opacity: 0.12 });
+const wires = new THREE.Group(); scene.add(wires);
+for (const id of RESBLOCKS) {
+  const tp = T[id].top.clone().add(new THREE.Vector3(0, 0.05, 0));
+  wires.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([condHub, tp]), wireMat));
+}
+
+/* particles that show data flowing */
+const particles = [];
+const pGeo = new THREE.SphereGeometry(0.11, 12, 8);
+for (let i = 0; i < 26; i++) {
+  const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: 0x9be7ff, transparent: true, opacity: 0.95 }));
+  m.visible = false; m.renderOrder = 5; scene.add(m); particles.push(m);
+}
+let flowPts = null, flowLen = 0, flowCum = [];
+function setFlow(ids, back, color) {
+  if (!ids) { flowPts = null; particles.forEach(p => p.visible = false); return; }
+  flowPts = ids.map(id => id === 'condvec' ? condHub.clone() : T[id].center.clone());
+  if (back) flowPts.reverse();
+  flowCum = [0];
+  for (let i = 1; i < flowPts.length; i++) flowCum.push(flowCum[i - 1] + flowPts[i].distanceTo(flowPts[i - 1]));
+  flowLen = flowCum[flowCum.length - 1];
+  particles.forEach(p => { p.material.color.set(color); });
+}
+function flowAt(u) {
+  const d = u * flowLen; let i = 1;
+  while (i < flowCum.length - 1 && flowCum[i] < d) i++;
+  const seg = flowCum[i] - flowCum[i - 1] || 1, t = (d - flowCum[i - 1]) / seg;
+  return flowPts[i - 1].clone().lerp(flowPts[i], t);
+}
+
+/* ================= painting textures ================= */
+const DARK = [14, 17, 40];
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+function paintRGB(ctx, a) {
+  const img = ctx.createImageData(N, N);
+  for (let i = 0; i < NN; i++) for (let k = 0; k < 3; k++) img.data[i * 4 + k] = clamp((a[k * NN + i] + 1) * 127.5, 0, 255);
+  for (let i = 0; i < NN; i++) img.data[i * 4 + 3] = 255;
+  ctx.putImageData(img, 0, 0);
+}
+function paintBlank(ctx, w) { ctx.fillStyle = '#121633'; ctx.fillRect(0, 0, w, w); ctx.fillStyle = '#2a2f55';
+  ctx.font = `${Math.round(w / 2)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', w / 2, w / 2); }
+function paintChannel(ctx, a, ch, tint) {
+  const img = ctx.createImageData(N, N), c = hex(tint);
+  for (let i = 0; i < NN; i++) {
+    const t = clamp((a[ch * NN + i] + 1) / 2, 0, 1);
+    for (let k = 0; k < 3; k++) img.data[i * 4 + k] = DARK[k] * (1 - t) + c[k] * t;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function pool(src, r) {
+  const f = N / r, out = [0, 1, 2].map(() => new Float32Array(r * r));
+  for (let c = 0; c < 3; c++) for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
+    let s = 0;
+    for (let j = 0; j < f; j++) for (let i = 0; i < f; i++) s += src[c * NN + (y * f + j) * N + x * f + i];
+    out[c][y * r + x] = s / (f * f);
+  }
+  return out;
+}
+function paintFeature(ctx, P, r, k, speckle, tint, rnd) {
+  const [R, G, B] = P, L = i => (R[i] + G[i] + B[i]) / 3;
+  const img = ctx.createImageData(r, r), c = hex(tint);
+  const kind = k % 6, sgn = (k % 4 < 2) ? 1 : -1, gain = 1 + ((k * 7) % 5) * 0.3;
+  for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
+    const i = y * r + x; let v;
+    if (kind === 0) v = R[i]; else if (kind === 1) v = G[i]; else if (kind === 2) v = B[i];
+    else if (kind === 3) v = (L(y * r + Math.min(x + 1, r - 1)) - L(y * r + Math.max(x - 1, 0))) * 2.5;
+    else if (kind === 4) v = (L(Math.min(y + 1, r - 1) * r + x) - L(Math.max(y - 1, 0) * r + x)) * 2.5;
+    else v = L(i) + 0.6;
+    v = sgn * v * gain + (rnd() + rnd() + rnd() - 1.5) * speckle * 2;
+    const t = 1 / (1 + Math.exp(-2.6 * v));
+    const hi = Math.max(0, t - 0.85) * 4;
+    for (let q = 0; q < 3; q++) img.data[i * 4 + q] = (DARK[q] * (1 - t) + c[q] * t) * (1 - hi) + 255 * hi;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+const touch = p => { p.tex.needsUpdate = true; };
+
+let featKey = '';
+function paintAll(S) {
+  T.ctx.planes.forEach((p, i) => { paintRGB(p.ctx, S.ctx[i]); touch(p); });
+  if (S.x) paintRGB(T.noisy.planes[0].ctx, S.x); else paintBlank(T.noisy.planes[0].ctx, 64); touch(T.noisy.planes[0]);
+  const xin = S.x ? op(S.x, null, v => v * cIn(S.sigma)) : null;
+  T.input.planes.forEach((p, i) => {
+    const tint = ['#ff6b6b', '#06d6a0', '#4cc9f0'][i % 3];
+    if (i < 3) { if (xin) paintChannel(p.ctx, xin, i, tint); else paintBlank(p.ctx, 64); }
+    else paintChannel(p.ctx, S.ctx[Math.floor((i - 3) / 3)], (i - 3) % 3, tint);
+    touch(p);
+  });
+  if (S.guess) paintRGB(T.guess.planes[0].ctx, S.guess); else paintBlank(T.guess.planes[0].ctx, 64); touch(T.guess.planes[0]);
+  paintRGB(T.target.planes[0].ctx, target); touch(T.target.planes[0]);
+  T.out.planes.forEach((p, i) => {
+    if (S.raw) paintChannel(p.ctx, op(S.raw, null, v => Math.tanh(v * 0.7)), i, ['#ff6b6b', '#06d6a0', '#4cc9f0'][i]);
+    else paintBlank(p.ctx, 64);
+    touch(p);
+  });
+
+  const key = `${S.key}`;
+  if (key === featKey) return;
+  featKey = key;
+  const last = S.ctx[3];
+  const dec = S.guess || last;
+  const rnd = mulberry(99);
+  const featureSrc = (lv, side) => {
+    if (side === 'dec') return dec;
+    const w = xin ? Math.max(0, 0.75 - 0.2 * lv) : 0;
+    const enc = xin ? op(last, xin, (l, x) => l * (1 - w) + clamp(x, -1.5, 1.5) * w) : last;
+    return side === 'mid' ? op(enc, dec, (a, b) => (a + b) / 2) : enc;
+  };
+  for (const id of ['conv_in', ...RESBLOCKS]) {
+    const t = T[id], d = t.def, side = d.side || 'enc', lv = d.lv;
+    const P = pool(featureSrc(lv, side), t.res);
+    const pal = side === 'dec' ? WARM : side === 'mid' ? VIOLET : COOL;
+    const speckle = side === 'enc' || id === 'conv_in' ? (xin ? 0.25 * (1 - lv / 4) * Math.min(1, S.sigma) : 0.04) : 0.04;
+    const seedOff = id.charCodeAt(1) * 3 + id.charCodeAt(2);
+    t.planes.forEach((p, k) => { paintFeature(p.ctx, P, t.res, k + seedOff, speckle, pal[k % 3], rnd); touch(p); });
+  }
+}
+
+function paintCond(S) {
+  const g = sigmaCv.getContext('2d');
+  g.clearRect(0, 0, 256, 96); g.fillStyle = '#161a36'; g.strokeStyle = '#b69cff'; g.lineWidth = 4;
+  g.beginPath(); g.roundRect(4, 4, 248, 88, 40); g.fill(); g.stroke();
+  g.fillStyle = '#e8eaff'; g.font = 'bold 46px -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(S.sigma ? `σ = ${S.sigma}` : 'σ = ?', 128, 50); sigmaTex.needsUpdate = true;
+  const col = v => { const t = (clamp(v, -1, 1) + 1) / 2; return new THREE.Color().setRGB(
+    (58 * (1 - t) + 255 * t) / 255, (134 * (1 - t) + 183 * t) / 255, (255 * (1 - t) + 3 * t) / 255, THREE.SRGBColorSpace); };
+  const fr = mulberry(5), freqs = Array.from({ length: 16 }, () => (fr() + fr() + fr() - 1.5) * 16);
+  const cn = S.sigma ? Math.log(S.sigma) / 4 : 0;
+  const four = [...freqs.map(f => Math.cos(2 * Math.PI * cn * f)), ...freqs.map(f => Math.sin(2 * Math.PI * cn * f))];
+  condParts.fourier.forEach((m, i) => m.material.color.copy(S.sigma ? col(four[i]) : new THREE.Color(0x2a2f55)));
+  condParts.acts.forEach((m, i) => { const col4 = i % 4, a = Math.floor(i / 4);
+    m.material.color.set(S.acts[col4] === a ? 0xffd166 : 0x2a2f55); });
+  const er = mulberry(77), table = Array.from({ length: 5 }, () => Array.from({ length: 8 }, () => er() * 2 - 1));
+  const emb = S.acts.flatMap(a => table[a]);
+  condParts.emb.forEach((m, i) => m.material.color.copy(col(emb[i])));
+  const wr = mulberry(13), inp = [...four.map(v => S.sigma ? v : 0), ...emb];
+  const vec = Array.from({ length: 32 }, () => { let s = 0; for (const v of inp) s += v * (wr() * 2 - 1); return Math.tanh(s / 4); });
+  condParts.condvec.forEach((m, i) => m.material.color.copy(col(vec[i])));
+}
+
+/* ================= panel ================= */
+const $ = id => document.getElementById(id);
+function paintPanel(S) {
+  S.ctx.forEach((a, i) => { paintRGB($('pc' + i).getContext('2d'), a); $('pa' + i).textContent = ACT_ICON[S.acts[i]]; });
+  const nz = $('pNoisy').getContext('2d'); S.x ? paintRGB(nz, S.x) : paintBlank(nz, 64);
+  const gz = $('pGuess').getContext('2d'); S.guess ? paintRGB(gz, S.guess) : paintBlank(gz, 64);
+  paintRGB($('pTarget').getContext('2d'), target);
+  $('pGuessLbl').textContent = S.guessLbl || "Model's guess";
+  $('pTargetLbl').textContent = mode === 'gen' ? 'Real (only for us)' : 'Real next frame';
+}
+const f2 = v => Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v) >= 10 ? 1 : 3);
+
+/* ================= stages ================= */
+const baseTrain = { ctx: ctxReal, acts: ctxActs, sigma: SIG_T };
+const STAGES = {
+  train: [
+    { t: 'One training example', on: ['ctx', 'target'], view: ['ctx', 'noisy', 'input'],
+      S: { ...baseTrain, x: null, sigma: null, key: 'tr0' },
+      b: 'From one recorded <b>Episode</b> we cut a small window: the last <b>4 Context frames</b>, the <b>4 Actions</b> pressed on them (→ → ↑ →), and the <b>real next frame</b>, which is the answer. In practice 32 of these go through together (a batch); here we follow just one.',
+      shape: 'Context 4 × 3 × 64 × 64 · Actions 4 · answer 3 × 64 × 64' },
+    { t: 'Pick a noise level σ and add noise', on: ['noisy', 'target'], view: ['noisy', 'input', 'ctx'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'A diffusion model learns to <b>clean up noise</b>. Each training step picks a random noise strength σ (sigma); here σ = 0.6. The noisy frame = real next frame + σ × random noise. Small σ means "lightly smudged", large σ means "almost pure static".',
+      shape: 'ln σ ~ Normal(−0.4, 1.2²)  →  σ = 0.60\nnoisy = real + σ · noise', nums: () => [['σ', SIG_T]] },
+    { t: 'Scale the noisy frame (EDM)', on: ['noisy', 'input'], view: ['noisy', 'input'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: '<b>EDM</b> is the noise recipe DIAMOND uses. Its first trick: multiply the noisy frame by <b>c_in</b> so the numbers going into the network are always about the same size, whether σ is tiny or huge.',
+      shape: 'c_in = 1 / √(σ² + 0.5²)', nums: () => [['σ', SIG_T], ['c_in', cIn(SIG_T)]] },
+    { t: 'Stack everything into 15 sheets', on: ['ctx', 'noisy', 'input'], view: ['ctx', 'noisy', 'input'], flow: ['ctx', 'input'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'Each colour picture is really 3 sheets of numbers (red, green, blue). The scaled noisy frame (3 sheets) and the 4 Context frames (12 sheets) are stacked into one <b>15-channel</b> input. A <b>channel</b> is just one of these sheets.',
+      shape: '3 (noisy) + 12 (context) = 15 × 64 × 64' },
+    { t: 'Conditioning: noise level + Actions → one vector', on: ['cond'], view: ['cond'], cond: true, flow: null,
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'The model also needs to know <b>how noisy</b> the input is and <b>which Actions</b> were pressed. σ becomes 256 wavy numbers (Fourier features); each Action looks up a learned list of 64 numbers (an <b>embedding</b>). Joined (512) and passed through a small <b>MLP</b>, they become one <b>256-number conditioning vector</b>.',
+      shape: '[256 Fourier | 4 × 64 Action] = 512 → MLP → 256', nums: () => [['c_noise = ln σ / 4', Math.log(SIG_T) / 4], ['last Action', ACT_NAME[ctxActs[3]]]] },
+    { t: 'First convolution: 15 → 64 channels', on: ['input', 'conv_in'], view: ['input', 'conv_in', 'd0a'], flow: ['input', 'conv_in'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'A <b>convolution</b> slides small 3×3 filters across the image; each filter looks for one pattern (an edge, a colour, a blob). 64 filters give <b>64 feature maps</b>, the same 64×64 size. Only 12 of the 64 are drawn.',
+      shape: 'conv 3×3: 15 → 64 channels · 64 × 64' },
+    { t: 'Encoder, 64×64: two ResBlocks', on: ['d0a', 'd0b', 'cond'], view: ['conv_in', 'd0a', 'd0b'], flow: ['conv_in', 'd0a', 'd0b'], cond: true, wiresTo: ['d0a', 'd0b'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'A <b>ResBlock</b> = normalise → SiLU → 3×3 conv, twice, then add the input back (the "residual" shortcut, which makes deep networks train easily). The normalise step is <b>scaled and shifted by the conditioning vector</b> (purple wires); that is how σ and the Actions steer every block. Each block\'s output is <b>saved</b> for later.',
+      shape: '2 × ResBlock 64 → 64 · 64 × 64' },
+    { t: 'Shrink: 32×32, then 16×16', on: ['d1a', 'd1b', 'd2a', 'd2b'], view: ['d0b', 'd1a', 'd1b', 'd2a', 'd2b'], flow: ['d0b', 'd1a', 'd1b', 'd2a', 'd2b'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'A stride-2 convolution <b>halves width and height</b> (64 → 32 → 16) while keeping 64 channels. Each cell now summarises a bigger patch of the screen, so the network starts to "see" whole objects instead of pixels. Two ResBlocks per level, outputs saved each time.',
+      shape: 'downsample → 2 × ResBlock @ 32 × 32 → downsample → 2 × ResBlock @ 16 × 16' },
+    { t: 'The bottom: 8×8 and the middle block', on: ['d3a', 'd3b', 'mid'], view: ['d2b', 'd3a', 'd3b', 'mid', 'u3a'], flow: ['d2b', 'd3a', 'd3b', 'mid'],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'At <b>8×8</b> each of the 64 cells covers an 8×8-pixel patch, and stacked filters let it reach much further. This is where the model can reason about the big picture: where the ball is heading, which way the player was pushed. One extra ResBlock sits in the middle.',
+      shape: '2 × ResBlock @ 8 × 8 → middle ResBlock @ 8 × 8' },
+    { t: 'Decoder climbs back up, using skip connections', on: ['u3a', 'u3b', 'u2a', 'u2b', 'u1a', 'u1b'], view: ['mid', 'u3a', 'u2b', 'u1b', 'd1a'], flow: ['mid', 'u3a', 'u3b', 'u2a', 'u2b', 'u1a', 'u1b'], skips: [3, 2, 1],
+      S: { ...baseTrain, x: noisyT, guess: null, key: 'tr1' },
+      b: 'The decoder <b>doubles the size</b> back up (8 → 16 → 32). Each decoder ResBlock receives <b>128 channels</b>: 64 coming up from below and 64 from the <b>skip connection</b> (green arcs), the saved output of the matching encoder block. Skips carry fine detail like the 5-pixel coin that the 8×8 bottom would blur away.',
+      shape: 'upsample ×2 · ResBlock in 128 (64 + 64 skip) → 64' },
+    { t: 'Back to full size, 64×64', on: ['u0a', 'u0b'], view: ['u1b', 'u0a', 'u0b', 'd0a'], flow: ['u1b', 'u0a', 'u0b'], skips: [0],
+      S: { ...baseTrain, x: noisyT, key: 'tr1' },
+      b: 'The last two ResBlocks work at 64×64 again, with skips from the very first encoder blocks, so pixel-exact positions come back in.',
+      shape: '2 × ResBlock (128 → 64) @ 64 × 64' },
+    { t: 'Output layer: 64 → 3 channels', on: ['out'], view: ['u0b', 'out'], flow: ['u0b', 'out'],
+      S: { ...baseTrain, x: noisyT, raw: rawT, key: 'tr1' },
+      b: 'A final normalise → SiLU → 3×3 conv squeezes 64 channels to <b>3</b>: one red, one green, one blue sheet. This is the network\'s raw answer <b>F</b>; it is not a picture yet.',
+      shape: 'GroupNorm → SiLU → conv 3×3: 64 → 3 · 64 × 64' },
+    { t: 'EDM turns the raw output into a guess', on: ['out', 'noisy', 'guess'], view: ['out', 'guess', 'target'], flow: ['out', 'guess'],
+      S: { ...baseTrain, x: noisyT, raw: rawT, guess: guessT, key: 'tr2' },
+      b: 'EDM\'s second trick: the guess = <b>c_skip</b> × noisy input + <b>c_out</b> × F. At low noise most of the answer is copied from the input and F only fixes small things; at high noise F has to do almost everything.',
+      shape: 'guess = c_skip · noisy + c_out · F', nums: () => [['σ', SIG_T], ['c_skip', cSkip(SIG_T)], ['c_out', cOut(SIG_T)], ['c_in', cIn(SIG_T)]] },
+    { t: 'Loss: how wrong was the guess?', on: ['guess', 'target'], view: ['guess', 'target'], loss: true,
+      S: { ...baseTrain, x: noisyT, raw: rawT, guess: guessT, key: 'tr2' },
+      b: 'Compare the guess with the <b>real next frame</b>. The loss is the mean squared error, measured in F\'s own units (divided by c_out²), so every noise level counts about equally. One number for "how wrong".',
+      shape: 'loss = mean((F − (real − c_skip·noisy) / c_out)²)\n     = pixel error / c_out²', nums: () => [['pixel error', pixErr], ['c_out²', cOut(SIG_T) ** 2], ['loss', lossT], ['σ', SIG_T]] },
+    { t: 'Backpropagation and one weight update', on: [...UNET_PATH.slice(1), 'cond'], view: null, flow: [...UNET_PATH.slice(1)], back: true, cond: true, skips: [0, 1, 2, 3],
+      S: { ...baseTrain, x: noisyT, raw: rawT, guess: guessT, key: 'tr2' },
+      b: '<b>Backpropagation</b> sends the loss backwards (red) through every layer, the skips, the MLP and the Action embeddings, working out how each of the ~<b>3.3M weights</b> should move to make the loss smaller. <b>AdamW</b> (learning rate 0.0001) nudges them all a tiny bit. That is <b>one training step</b>. Your M1 Max does 5.2 per second at batch 32, about 150k overnight.',
+      shape: 'loss.backward() → AdamW.step()' },
+  ],
+  gen: [
+    { t: 'Generating a frame: start from the Context', on: ['ctx'], view: ['ctx', 'noisy', 'input'],
+      S: { ctx: ctxReal, acts: ctxActs, x: null, sigma: null, key: 'g0' },
+      b: 'Now there is <b>no answer</b>; the model has to invent the next frame. It gets the last <b>4 Context frames</b> and the <b>Actions</b> (the last one, →, is "what the player presses now"). At the start of a <b>Sample</b> these are real frames; later they are the model\'s own predictions.',
+      shape: 'Context 4 × 3 × 64 × 64 · Actions 4' },
+    { t: 'Start from pure noise (σ = 5)', on: ['noisy'], view: ['ctx', 'noisy', 'input'],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[0], sigma: 5, key: 'g1' },
+      b: 'The "noisy next frame" is now <b>pure random static</b>, 5 times stronger than the picture itself. The model will clean it up in <b>3 passes</b> (σ = 5 → 1 → 0.2 → 0). DIAMOND found 3 is enough with EDM.',
+      shape: 'x = 5 · noise', nums: () => [['σ now', 5], ['passes left', 3]] },
+    { t: 'Pass 1 of 3 (σ = 5): a first, blurry guess', on: [...UNET_PATH, 'cond'], view: null, flow: UNET_PATH, cond: true, skips: [0, 1, 2, 3],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[0], sigma: 5, raw: raws[0], guess: gs[0], key: 'g2' },
+      b: 'The whole U-Net runs once, exactly the same layers as in training, conditioned on σ = 5. With so much noise, the input tells it nothing, so its guess comes from the <b>Context and Actions alone</b>, and it is blurry: it hedges between possibilities.',
+      shape: 'guess₁ = c_skip(5)·x + c_out(5)·F', nums: () => [['σ', 5], ['c_skip', cSkip(5)], ['c_out', cOut(5)], ['pass', '1 / 3']] },
+    { t: 'Euler step: move from σ = 5 to σ = 1', on: ['guess', 'noisy'], view: ['noisy', 'input', 'out', 'guess'],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[1], sigma: 1, raw: raws[0], guess: gs[0], key: 'g3' },
+      b: 'We don\'t jump straight to the guess. An <b>Euler step</b> moves the noisy frame part of the way toward it, leaving exactly the right amount of noise for σ = 1. That gives the next pass a better starting point.',
+      shape: 'x ← x + (x − guess) / σ · (σ_next − σ)', nums: () => [['σ', '5 → 1'], ['step size', (1 - 5) / 5]] },
+    { t: 'Pass 2 of 3 (σ = 1): sharper', on: [...UNET_PATH, 'cond'], view: null, flow: UNET_PATH, cond: true, skips: [0, 1, 2, 3],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[1], sigma: 1, raw: raws[1], guess: gs[1], key: 'g4' },
+      b: 'Same network, now told σ = 1. The input already has the rough shapes, so the guess is <b>much sharper</b>.',
+      shape: 'guess₂ = c_skip(1)·x + c_out(1)·F', nums: () => [['σ', 1], ['c_skip', cSkip(1)], ['c_out', cOut(1)], ['pass', '2 / 3']] },
+    { t: 'Euler step: σ = 1 → 0.2', on: ['guess', 'noisy'], view: ['noisy', 'input', 'out', 'guess'],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[2], sigma: 0.2, raw: raws[1], guess: gs[1], key: 'g5' },
+      b: 'Another step toward the guess. Only a light sprinkle of noise is left.',
+      shape: 'x ← x + (x − guess) / σ · (σ_next − σ)', nums: () => [['σ', '1 → 0.2'], ['step size', (0.2 - 1) / 1]] },
+    { t: 'Pass 3 of 3 (σ = 0.2): fine details', on: [...UNET_PATH, 'cond'], view: null, flow: UNET_PATH, cond: true, skips: [0, 1, 2, 3],
+      S: { ctx: ctxReal, acts: ctxActs, x: xs[2], sigma: 0.2, raw: raws[2], guess: gs[2], key: 'g6' },
+      b: 'The last pass. At low noise c_skip is large, so most of the picture is <b>copied from the input</b> and F only touches up edges, the ball and the coin.',
+      shape: 'guess₃ = c_skip(0.2)·x + c_out(0.2)·F', nums: () => [['σ', 0.2], ['c_skip', cSkip(0.2)], ['c_out', cOut(0.2)], ['pass', '3 / 3']] },
+    { t: 'Final step to σ = 0: the frame is done', on: ['guess', 'target'], view: ['out', 'guess', 'target'],
+      S: { ctx: ctxReal, acts: ctxActs, x: finalFrame, sigma: 0.2, raw: raws[2], guess: finalFrame, guessLbl: 'Final frame', key: 'g7' },
+      b: 'With σ_next = 0 the Euler step lands exactly on the last guess: this is the <b>generated frame</b>. On the right is the real frame from the Episode; the model never saw it, but the <b>Eval Platform</b> will compare the two.',
+      shape: 'x = guess₃  (3 U-Net passes in total)', nums: () => [['U-Net passes', 3], ['pixel error vs real', finalFrame.reduce((s, v, i) => s + (v - target[i]) ** 2, 0) / finalFrame.length]] },
+    { t: 'Slide the window and repeat', on: ['ctx', 'guess'], view: ['ctx', 'noisy', 'input'], flow: ['guess', 'ctx'],
+      S: { ctx: [...ctxReal.slice(1), finalFrame], acts: nextActs, x: null, sigma: null, guess: finalFrame, guessLbl: 'Final frame', key: 'g8' },
+      b: 'The oldest Context frame drops out and the <b>generated frame joins</b>; the next Action is appended. Then the 3 passes run again. Repeat 256 times and you have a <b>256-frame Sample</b>. Errors can pile up over that run (<b>drift</b>), which is exactly what the Eval Platform measures. On your M1 Max: about 67 frames/second for one Sample.',
+      shape: 'Context ← [t−2, t−1, t, generated] · 256 frames = one Sample' },
+  ],
+};
+
+/* ================= state + transitions ================= */
+let mode = 'train', idx = 0, playing = null;
+const labelsEl = $('labels'), tipEl = $('tip');
+const LABELS = [];
+for (const d of DEFS) {
+  if (d.kind === 'res' && !['d0a', 'd1a', 'd2a', 'd3a', 'mid', 'u3a', 'u2a', 'u1a', 'u0a'].includes(d.id)) continue;
+  const el = document.createElement('div'); el.className = 'lbl';
+  el.innerHTML = d.tag + (d.sub ? `<small>${d.sub}</small>` : d.kind === 'res' && d.side !== 'mid' ? `<small>×2</small>` : '');
+  labelsEl.appendChild(el);
+  LABELS.push({ el, owner: d.id, pos: T[d.id].top.clone().add(new THREE.Vector3(0, 0.25, 0)) });
+}
+for (const [text, pos] of [['σ → Fourier features', [-11, 11.4]], ['Actions → embeddings', [-12.6, 9.5]], ['MLP', [-6.2, 10.8]], ['Conditioning vector · 256', [-1.8, 10.2]]]) {
+  const el = document.createElement('div'); el.className = 'lbl'; el.textContent = text; labelsEl.appendChild(el);
+  LABELS.push({ el, owner: 'cond', pos: new THREE.Vector3(pos[0], pos[1], COND_Z) });
+}
+const skipLbl = document.createElement('div'); skipLbl.className = 'lbl'; skipLbl.textContent = 'skip connections'; labelsEl.appendChild(skipLbl);
+LABELS.push({ el: skipLbl, owner: 'skips', pos: new THREE.Vector3(-0.6, 7.0, 0) });
+
+let active = new Set(), stage = null;
+function apply(i) {
+  const list = STAGES[mode];
+  idx = clamp(i, 0, list.length - 1);
+  stage = list[idx];
+  const S = stage.S;
+  paintAll(S); paintCond(S); paintPanel(S);
+  active = new Set(stage.on || []);
+  if (stage.skips?.length) active.add('skips');
+  setFlow(stage.flow, stage.back, stage.back ? 0xff6b6b : 0x9be7ff);
+  $('stepno').textContent = `${mode === 'train' ? 'One training step' : 'Generate a frame'} · step ${idx + 1} of ${list.length}`;
+  $('title').textContent = stage.t;
+  $('body').innerHTML = stage.b;
+  $('shape').textContent = stage.shape || '';
+  $('shape').style.whiteSpace = 'pre-wrap';
+  $('nums').innerHTML = (stage.nums ? stage.nums() : []).map(([k, v]) =>
+    `<div><div class="k">${k}</div><div class="v">${typeof v === 'number' ? f2(v) : v}</div></div>`).join('');
+  $('scrub').max = list.length - 1; $('scrub').value = idx;
+  if ($('follow').checked) frame(stage.view || null);
+}
+
+/* camera */
+const VIEW_DIR = new THREE.Vector3(-0.3, 0.36, 1).normalize();
+let tween = null;
+const INSTANT = new URLSearchParams(location.search).has('instant');
+function frame(ids) {
+  const box = new THREE.Box3();
+  if (!ids) { box.setFromObject(scene); }
+  else for (const id of ids) {
+    if (id === 'cond') box.expandByObject(cond);
+    else box.expandByObject(T[id].group);
+  }
+  const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const halfW = size.x / 2 + 0.8, halfH = size.y / 2 + 0.8;
+  const dist = Math.max(halfH / Math.tan(fov / 2), halfW / (Math.tan(fov / 2) * camera.aspect), 6) * 1.3 + size.z / 2;
+  tween = { t0: null, dur: INSTANT ? 1 : 900, fromP: camera.position.clone(), fromT: controls.target.clone(),
+            toP: c.clone().addScaledVector(VIEW_DIR, dist), toT: c };
+}
+controls.addEventListener('start', () => { tween = null; });
+
+function resize() {
+  const w = stageEl.clientWidth, h = Math.round(clamp(w * 0.62, 420, 720));
+  renderer.setSize(w, h, false); canvas.style.height = h + 'px';
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { resize(); if ($('follow').checked && stage) frame(stage.view || null); });
+
+/* hover */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  let o = hit?.object, def = null;
+  while (o && !def) { def = o.userData.def; o = o.parent; }
+  if (!def) { tipEl.style.display = 'none'; canvas.style.cursor = ''; return; }
+  canvas.style.cursor = 'help';
+  tipEl.innerHTML = `<b>${def.name}</b><code>${def.shape}</code><div>${def.desc}</div>`;
+  tipEl.style.display = 'block';
+  tipEl.style.left = Math.min(e.clientX - r.left + 14, r.width - 310) + 'px';
+  tipEl.style.top = (e.clientY - r.top + 14) + 'px';
+});
+canvas.addEventListener('pointerleave', () => { tipEl.style.display = 'none'; });
+
+/* controls */
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { mode = r.value; stopPlay(); apply(0); }));
+$('prev').onclick = () => { stopPlay(); apply(idx - 1); };
+$('next').onclick = () => { stopPlay(); apply(idx + 1); };
+$('scrub').oninput = e => { stopPlay(); apply(+e.target.value); };
+$('overview').onclick = () => frame(null);
+$('follow').onchange = e => { if (e.target.checked) frame(stage.view || null); };
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('play').textContent = '▶ Play'; } }
+$('play').onclick = () => {
+  if (playing) return stopPlay();
+  if (idx >= STAGES[mode].length - 1) apply(0);
+  $('play').textContent = '⏸ Pause';
+  playing = setInterval(() => { if (idx >= STAGES[mode].length - 1) stopPlay(); else apply(idx + 1); }, 6000);
+};
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') { stopPlay(); apply(idx + 1); }
+  if (e.key === 'ArrowLeft') { stopPlay(); apply(idx - 1); }
+});
+
+/* ================= render loop ================= */
+const v3 = new THREE.Vector3();
+function tick(now) {
+  if (tween) {
+    tween.t0 ??= now;
+    const u = clamp((now - tween.t0) / tween.dur, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+    camera.position.lerpVectors(tween.fromP, tween.toP, e);
+    controls.target.lerpVectors(tween.fromT, tween.toT, e);
+    if (u >= 1) tween = null;
+  }
+  controls.update();
+
+  const any = active.size > 0;
+  for (const f of fadeables) {
+    const on = !any || active.has(f.owner);
+    const goal = f.base * (on ? 1 : 0.16);
+    f.mat.opacity += (goal - f.mat.opacity) * 0.12;
+  }
+  const showSkips = $('showSkips').checked;
+  const skipLv = new Set(stage?.skips || []);
+  for (const s of skipObjs) {
+    s.tube.visible = showSkips;
+    const on = skipLv.has(s.lv) || active.has(s.b);
+    const goal = on ? 0.95 : 0.18;
+    s.mat.opacity += (goal - s.mat.opacity) * 0.12;
+  }
+  wires.visible = $('showCond').checked;
+  const wireGoal = stage?.cond ? 0.4 : 0.07;
+  wireMat.opacity += (wireGoal - wireMat.opacity) * 0.12;
+  lossLine.material.opacity += ((stage?.loss ? 0.9 : 0) - lossLine.material.opacity) * 0.12;
+
+  if (flowPts) {
+    const n = particles.length, speed = 0.00011 * (stage?.back ? 1.2 : 1);
+    particles.forEach((p, i) => { p.visible = true; p.position.copy(flowAt(((now * speed) + i / n) % 1)); });
+  }
+
+  renderer.render(scene, camera);
+
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  for (const L of LABELS) {
+    v3.copy(L.pos).project(camera);
+    const vis = v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05;
+    const on = active.has(L.owner) || (L.owner === 'skips' && active.has('skips'));
+    const always = ['ctx', 'input', 'guess', 'target', 'mid'].includes(L.owner);
+    L.el.style.display = vis ? '' : 'none';
+    L.el.style.opacity = on ? 1 : (always && active.size === 0) ? 0.85 : always ? 0.35 : 0;
+    L.el.classList.toggle('on', on);
+    L.el.style.left = ((v3.x + 1) / 2 * w) + 'px';
+    L.el.style.top = ((1 - v3.y) / 2 * h) + 'px';
+  }
+  requestAnimationFrame(tick);
+}
+
+resize();
+const q = new URLSearchParams(location.search);
+if (q.get('mode') === 'gen') { mode = 'gen'; $('mGen').checked = true; }
+camera.position.set(-6, 10, 52); controls.target.set(-2, -2, -1);
+apply(+(q.get('step') || 1) - 1);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

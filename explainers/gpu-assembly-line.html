@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The GPU Assembly Line</title>
+<style>
+  :root {
+    --bg: #0d1024; --panel: #161a36; --line: #2a2f55; --text: #e8eaff; --dim: #8a90c0;
+    --s1: #ff6b6b; --s2: #ffd166; --s3: #06d6a0; --s4: #4cc9f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 50% -20%, #232a66 0%, var(--bg) 60%);
+    color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+  }
+  main { max-width: 1140px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 40px; margin: 0; letter-spacing: -0.5px; }
+  h1 span { background: linear-gradient(90deg, var(--s1), var(--s2), var(--s3), var(--s4));
+            -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { color: var(--dim); margin: 6px 0 22px; font-size: 18px; }
+  .tag b { color: var(--text); }
+  h2 { font-size: 22px; margin: 44px 0 6px; }
+  .sub { color: var(--dim); margin: 0 0 14px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  button, .seg label {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    padding: 9px 16px; border-radius: 999px; font: inherit; cursor: pointer; transition: .15s;
+  }
+  button:hover, .seg label:hover { border-color: var(--dim); }
+  button.go { background: linear-gradient(90deg, #5b5bf7, #9b5cf6); border: none; font-weight: 600; }
+  .seg { display: inline-flex; gap: 0; }
+  .seg input { display: none; }
+  .seg label { border-radius: 0; margin-left: -1px; }
+  .seg label:first-of-type { border-radius: 999px 0 0 999px; }
+  .seg label:last-of-type { border-radius: 0 999px 999px 0; }
+  .seg input:checked + label { background: #2b3170; border-color: #6c74d8; }
+  .pill { color: var(--dim); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--dim); font-size: 14px; }
+  .toggle input { accent-color: var(--s1); width: 18px; height: 18px; }
+
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 8px; }
+  canvas { display: block; width: 100%; }
+  .status { text-align: center; font-size: 20px; font-weight: 600; min-height: 34px; margin: 10px 0 4px; }
+
+  .chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 12px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+  .chip .k { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .chip .v { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .chip .v small { font-size: 12px; color: var(--dim); font-weight: 500; }
+
+  .row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  .bars { display: grid; gap: 10px; margin-top: 6px; }
+  .bar { display: grid; grid-template-columns: 90px 1fr 70px; align-items: center; gap: 10px; font-size: 14px; }
+  .bar .track { height: 14px; background: #0f1230; border-radius: 7px; overflow: hidden; }
+  .bar .fill { height: 100%; border-radius: 7px; }
+  .bar .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+
+  .myths { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .flip { perspective: 900px; height: 190px; cursor: pointer; }
+  .flip .in { position: relative; width: 100%; height: 100%; transition: transform .55s; transform-style: preserve-3d; }
+  .flip.on .in { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 16px; padding: 16px;
+          display: flex; flex-direction: column; justify-content: center; border: 1px solid var(--line); }
+  .front { background: linear-gradient(160deg, #1d2250, #151937); font-size: 18px; font-weight: 600; }
+  .front .e { font-size: 32px; margin-bottom: 8px; }
+  .front .hint { color: var(--dim); font-size: 12px; font-weight: 400; margin-top: 10px; }
+  .back { background: #10142e; transform: rotateY(180deg); font-size: 15px; }
+  .back b { font-size: 18px; display: block; margin-bottom: 6px; }
+
+  .foot { color: var(--dim); font-size: 13px; margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; }
+  @media (max-width: 900px) {
+    .chips { grid-template-columns: repeat(2, 1fr); }
+    .row { grid-template-columns: 1fr; }
+    .myths { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>The GPU <span>Assembly Line</span></h1>
+  <p class="tag"><b>4 stations</b> in order · <b>4,096 workers</b> moving together · <b>every frame at once</b> inside each station</p>
+
+  <div class="controls">
+    <button class="go" id="run">▶ Run</button>
+    <button id="reset">⟲ Reset</button>
+    <span class="pill">Frames:
+      <span class="seg">
+        <input type="radio" name="f" id="f1" value="1"><label for="f1">1</label>
+        <input type="radio" name="f" id="f256" value="256" checked><label for="f256">256 (1 episode)</label>
+        <input type="radio" name="f" id="f2048" value="2048"><label for="f2048">2,048 (8 episodes)</label>
+      </span>
+    </span>
+    <span class="pill">Speed <input type="range" id="speed" min="0.3" max="3" step="0.1" value="1"></span>
+    <label class="toggle"><input type="checkbox" id="cheat"> 😈 Let workers skip ahead</label>
+  </div>
+
+  <div class="stage">
+    <canvas id="factory" width="1100" height="430"></canvas>
+    <div class="status" id="status">Press ▶ Run to start the line</div>
+  </div>
+
+  <div class="chips">
+    <div class="chip"><div class="k">Frames in flight</div><div class="v" id="cFrames">256</div></div>
+    <div class="chip"><div class="k">Tiny jobs this station</div><div class="v" id="cJobs">–</div></div>
+    <div class="chip"><div class="k">Wave</div><div class="v" id="cWave">–</div></div>
+    <div class="chip"><div class="k">Busy workers</div><div class="v" id="cBusy">–</div></div>
+    <div class="chip"><div class="k">Real time on M1 Max*</div><div class="v" id="cTime">–</div></div>
+  </div>
+
+  <h2>🔍 Zoom in: what one worker actually does</h2>
+  <p class="sub">One worker = one output number. Each output cell only needs its own little patch, so all of them can happen at the same time.</p>
+  <div class="row">
+    <div class="card">
+      <canvas id="conv" width="620" height="290"></canvas>
+      <div class="controls" style="margin:8px 0 0">
+        <button id="oneByOne">🐢 One worker at a time</button>
+        <button id="allAtOnce">⚡ All workers at once</button>
+      </div>
+    </div>
+    <div class="card">
+      <b>How much arithmetic each station does</b>
+      <p class="sub" style="margin:4px 0 8px;font-size:14px">Multiply-adds per frame. A longer bar means more work, which is why the factory spends longer there.</p>
+      <div class="bars" id="bars"></div>
+      <p class="sub" style="margin:14px 0 0;font-size:14px">Station 4 has the fewest jobs (just 32 per frame), but each one is big: it reads all 8,192 numbers.</p>
+    </div>
+  </div>
+
+  <h2>🃏 Tap to flip: quick truths</h2>
+  <div class="myths" id="myths"></div>
+
+  <p class="foot">
+    *The M1 Max 32-core GPU has 32 cores × 128 arithmetic units = 4,096 "workers", with a peak of about 10.4 trillion math operations per second.
+    Feature-layer counts (3 → 32 → 64 → 128) and the 4×4, step-2 patches are example sizes for a small encoder. The times are my rough arithmetic, not measurements.
+    The animation is slowed down roughly a million times.
+  </p>
+</main>
+
+<script>
+const WORKERS = 4096, DOTS = 64, PEAK = 10.4e12;
+const ST = [
+  { name: "Station 1", from: "64×64", to: "32×32", n: 32, ch: 32,  per: 32*32*32, mac: 3*16,   color: "#ff6b6b" },
+  { name: "Station 2", from: "32×32", to: "16×16", n: 16, ch: 64,  per: 16*16*64, mac: 32*16,  color: "#ffd166" },
+  { name: "Station 3", from: "16×16", to: "8×8",   n: 8,  ch: 128, per: 8*8*128,  mac: 64*16,  color: "#06d6a0" },
+  { name: "Station 4", from: "8×8",   to: "32 numbers", n: 0, ch: 0, per: 32, mac: 8*8*128, color: "#4cc9f0" },
+];
+ST.forEach(s => s.work = s.per * s.mac);
+const MAXW = Math.max(...ST.map(s => s.work));
+const TOTAL_PER_FRAME = ST.reduce((a, s) => a + s.work, 0);
+const fmt = n => n.toLocaleString("en-US");
+
+/* ---------- factory canvas ---------- */
+const cv = document.getElementById("factory"), cx = cv.getContext("2d");
+const W = 1100, H = 430;
+(function hiDPI() {
+  const r = window.devicePixelRatio || 1;
+  cv.width = W * r; cv.height = H * r; cx.scale(r, r);
+})();
+const IN_X = 95, SX = [300, 500, 700, 900], GX = [400, 600, 800], BOX_Y = 165, BOX_H = 215;
+const HOME_Y = 88;
+
+const frameImg = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = "#1b1f3b"; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "#2a3170"; for (let i = 0; i < 64; i += 8) g.fillRect(i, 0, 1, 64);
+  g.fillStyle = "#4cc9f0"; g.fillRect(26, 54, 12, 5);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(20, 22, 4, 0, 7); g.fill();
+  g.fillStyle = "#ffd166"; g.beginPath(); g.arc(46, 34, 3.5, 0, 7); g.fill();
+  return c;
+})();
+const cellVals = ST.map(s => Array.from({ length: Math.max(s.n * s.n, 32) }, () => 0.25 + Math.random() * 0.75));
+
+let frames = 256, speed = 1, cheat = false;
+let state = "idle", cur = 0, prog = 0, moveT = 0, crashT = 0, t = 0;
+let gateOpen = [false, false, false], doneSt = [false, false, false, false];
+const dots = Array.from({ length: DOTS }, (_, i) => formation(i, IN_X));
+
+function formation(i, x) {
+  const c = i % 8, r = Math.floor(i / 8);
+  return { x: x - 42 + c * 12, y: HOME_Y - 42 + r * 12 };
+}
+function waves(s) { return Math.ceil(ST[s].per * frames / WORKERS); }
+function busyNow(s, p) {
+  const total = waves(s), jobs = ST[s].per * frames;
+  const w = Math.min(total, Math.floor(p * total) + 1);
+  return { w, total, busy: w === total ? jobs - (total - 1) * WORKERS : WORKERS };
+}
+function dur(s) { return 0.8 + 3.2 * ST[s].work / MAXW; }
+
+function reset() {
+  state = "idle"; cur = 0; prog = 0; moveT = 0; crashT = 0;
+  gateOpen = [false, false, false]; doneSt = [false, false, false, false];
+  dots.forEach((d, i) => Object.assign(d, formation(i, IN_X)));
+  setStatus("Press ▶ Run to start the line");
+  updateChips();
+}
+function run() {
+  if (state !== "idle" && state !== "done" && state !== "crash") return;
+  reset(); state = "working";
+  setStatus(atWork(0));
+}
+const atWork = s => `🏭 ${ST[s].name} at work: ${frames === 1 ? "just 1 frame" : `all ${fmt(frames)} frames at once`}`;
+function setStatus(s) { document.getElementById("status").textContent = s; }
+
+function stackDepth() { return frames === 1 ? 0 : frames === 256 ? 5 : 9; }
+
+function drawStack(x, y, size, color) {
+  const k = stackDepth();
+  for (let i = k; i > 0; i--) {
+    cx.strokeStyle = color; cx.globalAlpha = 0.12 + 0.05 * (k - i);
+    cx.strokeRect(x - size / 2 + i * 3.2, y - size / 2 - i * 3.2, size, size);
+  }
+  cx.globalAlpha = 1;
+}
+function drawGrid(s, x, y, size, p) {
+  const n = ST[s].n, lit = Math.floor(p * n * n), cs = size / n;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const idx = r * n + c;
+    if (idx < lit) { cx.fillStyle = ST[s].color; cx.globalAlpha = cellVals[s][idx]; }
+    else { cx.fillStyle = "#262b52"; cx.globalAlpha = 1; }
+    cx.fillRect(x - size / 2 + c * cs, y - size / 2 + r * cs, Math.max(cs - (n > 16 ? 0.4 : 1), 0.6), Math.max(cs - (n > 16 ? 0.4 : 1), 0.6));
+  }
+  cx.globalAlpha = 1;
+}
+function drawCode(x, y, p) {
+  const lit = Math.floor(p * 32);
+  for (let i = 0; i < 32; i++) {
+    const h = 14 + cellVals[3][i] * 46;
+    cx.fillStyle = i < lit ? ST[3].color : "#262b52";
+    cx.globalAlpha = i < lit ? 0.5 + cellVals[3][i] / 2 : 1;
+    cx.fillRect(x - 64 + i * 4, y + 30 - h, 3, h);
+  }
+  cx.globalAlpha = 1;
+}
+function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
+
+function draw() {
+  cx.clearRect(0, 0, W, H);
+  cx.font = "600 15px -apple-system, sans-serif"; cx.textAlign = "center";
+
+  // conveyor
+  cx.strokeStyle = "#2a2f55"; cx.lineWidth = 6; cx.setLineDash([14, 10]);
+  cx.lineDashOffset = state === "moving" ? -t * 60 : 0;
+  cx.beginPath(); cx.moveTo(IN_X, 400); cx.lineTo(SX[3] + 90, 400); cx.stroke();
+  cx.setLineDash([]); cx.lineWidth = 1;
+
+  // input
+  drawStack(IN_X, 272, 110, "#8a90c0");
+  cx.imageSmoothingEnabled = false; cx.drawImage(frameImg, IN_X - 55, 217, 110, 110);
+  cx.fillStyle = "#e8eaff"; cx.fillText("Game frames", IN_X, BOX_Y - 6);
+  cx.fillStyle = "#8a90c0"; cx.font = "13px -apple-system, sans-serif";
+  cx.fillText(`64×64 × ${fmt(frames)}`, IN_X, 352);
+
+  // stations
+  ST.forEach((s, i) => {
+    const x = SX[i], active = (state === "working" && cur === i);
+    const p = doneSt[i] ? 1 : active ? prog : (state === "crash" && cur === i) ? prog : 0;
+    rr(x - 80, BOX_Y, 160, BOX_H, 16);
+    cx.fillStyle = active ? "#1f2560" : "#14183a"; cx.fill();
+    cx.strokeStyle = active || doneSt[i] ? s.color : "#2a2f55"; cx.lineWidth = active ? 2.5 : 1.2; cx.stroke(); cx.lineWidth = 1;
+    if (active) { cx.shadowColor = s.color; cx.shadowBlur = 24; cx.stroke(); cx.shadowBlur = 0; }
+
+    cx.font = "700 15px -apple-system, sans-serif"; cx.fillStyle = s.color; cx.fillText(s.name, x, BOX_Y + 24);
+    cx.font = "13px -apple-system, sans-serif"; cx.fillStyle = "#8a90c0"; cx.fillText(`${s.from} → ${s.to}`, x, BOX_Y + 42);
+
+    const size = [96, 72, 52][i];
+    if (i < 3) { drawStack(x, 278, size, s.color); drawGrid(i, x, 278, size, p); }
+    else { drawCode(x, 270, p); }
+
+    // progress bar
+    rr(x - 60, BOX_Y + BOX_H - 26, 120, 8, 4); cx.fillStyle = "#0f1230"; cx.fill();
+    if (p > 0) { rr(x - 60, BOX_Y + BOX_H - 26, 120 * p, 8, 4); cx.fillStyle = s.color; cx.fill(); }
+    if (doneSt[i]) { cx.font = "18px sans-serif"; cx.fillText("✅", x + 62, BOX_Y + 24); }
+  });
+
+  // gates
+  GX.forEach((gx, i) => {
+    const open = gateOpen[i];
+    cx.fillStyle = open ? "#06d6a0" : "#ff4d6d"; cx.globalAlpha = open ? 0.35 : 0.9;
+    if (open) { cx.fillRect(gx - 3, BOX_Y + 10, 6, 18); cx.fillRect(gx - 3, BOX_Y + BOX_H - 28, 6, 18); }
+    else { rr(gx - 4, BOX_Y + 10, 8, BOX_H - 20, 4); cx.fill(); }
+    cx.globalAlpha = 1; cx.font = "18px sans-serif";
+    cx.fillText(open ? "🟢" : "🔒", gx, BOX_Y - 4);
+  });
+
+  // crash overlay
+  if (state === "crash" && crashT > 0.9) {
+    const x = SX[1], a = 0.5 + 0.4 * Math.sin(t * 12);
+    rr(x - 80, BOX_Y, 160, BOX_H, 16); cx.fillStyle = `rgba(255,40,80,${a * 0.55})`; cx.fill();
+    cx.font = "800 26px -apple-system, sans-serif"; cx.fillStyle = "#fff"; cx.fillText("GARBAGE", x, 285);
+    cx.font = "34px sans-serif"; cx.fillText("💥", x, 245);
+  }
+
+  // workers
+  const b = (state === "working" || state === "crash") ? busyNow(cur, prog) : null;
+  const litDots = b ? Math.max(1, Math.round(b.busy / (WORKERS / DOTS))) : 0;
+  dots.forEach((d, i) => {
+    const jit = state === "working" ? 1.6 : 0;
+    const x = d.x + Math.sin(t * 9 + i * 1.7) * jit, y = d.y + Math.cos(t * 11 + i * 2.3) * jit;
+    let col = "#5a6096";
+    if (state === "working" && i < litDots) col = ST[cur].color;
+    if (state === "moving") col = "#c8ccff";
+    if (state === "done") col = "#9aa0d8";
+    if (state === "crash") col = i >= 32 ? "#ff4d6d" : ST[0].color;
+    cx.fillStyle = col; cx.beginPath(); cx.arc(x, y, 4.2, 0, 7); cx.fill();
+  });
+  cx.font = "12px -apple-system, sans-serif"; cx.fillStyle = "#8a90c0"; cx.textAlign = "left";
+  cx.fillText("● = 64 workers (64 dots = 4,096)", 12, 22);
+  cx.textAlign = "center";
+}
+
+function step(dt) {
+  t += dt; dt *= speed;
+  if (state === "working") {
+    prog += dt / dur(cur);
+    if (cheat && cur === 0 && prog > 0.3) { state = "crash"; crashT = 0; setStatus("😈 Half the workers ran to Station 2 early… but its input doesn't exist yet!"); }
+    else if (prog >= 1) {
+      prog = 1; doneSt[cur] = true;
+      if (cur === 3) { state = "done"; setStatus(`✅ ${fmt(frames)} summary code${frames > 1 ? "s" : ""} ready (32 numbers each)`); }
+      else { gateOpen[cur] = true; state = "moving"; moveT = 0; setStatus(`🚦 ${ST[cur].name} finished everything, so the gate opens and everyone moves on`); }
+    }
+  } else if (state === "moving") {
+    moveT += dt / 0.8;
+    if (moveT >= 1) { cur++; prog = 0; state = "working"; setStatus(atWork(cur)); }
+  } else if (state === "crash") {
+    crashT += dt;
+    if (crashT > 1.2) setStatus("💥 Station 2 read numbers Station 1 hadn't written yet. That's why each station must finish first.");
+  }
+  // move dots toward targets
+  dots.forEach((d, i) => {
+    let { x: tx, y: ty } = formation(i, IN_X);
+    if (state === "working" || state === "moving" || state === "done") ({ x: tx, y: ty } = formation(i, SX[Math.min(cur + (state === "moving" && moveT > 0.15 ? 1 : 0), 3)]));
+    if (state === "crash") ({ x: tx, y: ty } = formation(i, i >= 32 ? SX[1] : SX[0]));
+    const k = state === "moving" || state === "crash" ? 0.09 : 0.2;
+    d.x += (tx - d.x) * k; d.y += (ty - d.y) * k;
+  });
+  updateChips();
+}
+
+function timeText() {
+  const flops = 2 * TOTAL_PER_FRAME * frames, ideal = flops / PEAK;
+  if (frames === 1) return `~${(ideal * 1e6).toFixed(0)} µs <small>of math, but start-up time dominates</small>`;
+  const ms = ideal * 1e3;
+  return `${(ms * 3).toFixed(0)}–${(ms * 6).toFixed(0)} ms <small>(perfect: ${ms.toFixed(1)})</small>`;
+}
+function updateChips() {
+  document.getElementById("cFrames").textContent = fmt(frames);
+  document.getElementById("cTime").innerHTML = timeText();
+  if (state === "working" || state === "crash") {
+    const b = busyNow(cur, prog);
+    document.getElementById("cJobs").textContent = fmt(ST[cur].per * frames);
+    document.getElementById("cWave").innerHTML = `${fmt(b.w)} <small>/ ${fmt(b.total)}</small>`;
+    const idle = WORKERS - b.busy;
+    document.getElementById("cBusy").innerHTML = `${fmt(b.busy)}${idle ? ` <small>(${fmt(idle)} idle 😴)</small>` : ""}`;
+  } else if (state !== "moving") {
+    ["cJobs", "cWave", "cBusy"].forEach(id => document.getElementById(id).textContent = "–");
+  }
+}
+
+let last = performance.now();
+function loop(now) { step(Math.min((now - last) / 1000, 0.05)); last = now; draw(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+document.getElementById("speed").oninput = e => speed = +e.target.value;
+document.getElementById("cheat").onchange = e => { cheat = e.target.checked; reset(); };
+document.querySelectorAll('input[name="f"]').forEach(r => r.onchange = e => { frames = +e.target.value; reset(); });
+
+/* ---------- work bars ---------- */
+document.getElementById("bars").innerHTML = ST.map(s => `
+  <div class="bar"><span style="color:${s.color};font-weight:600">${s.name}</span>
+    <div class="track"><div class="fill" style="width:${(100 * s.work / MAXW).toFixed(1)}%;background:${s.color}"></div></div>
+    <span class="n">${(s.work / 1e6).toFixed(1)}M</span></div>`).join("");
+
+/* ---------- conv zoom ---------- */
+const cc = document.getElementById("conv"), g = cc.getContext("2d");
+(function () { const r = window.devicePixelRatio || 1; cc.width = 620 * r; cc.height = 290 * r; g.scale(r, r); })();
+const CS = 24, PX = 20, PY = 30, OX = 400, OY = 78, OCS = 34;
+const img = Array.from({ length: 8 }, (_, r) => Array.from({ length: 8 }, (_, c) => {
+  const d1 = Math.hypot(r - 2.5, c - 2), d2 = Math.hypot(r - 5, c - 5.5);
+  return Math.min(1, Math.max(0, 1.1 - d1 / 2.2) + Math.max(0, 0.9 - d2 / 2));
+}));
+const outV = Array.from({ length: 16 }, (_, k) => {
+  const i = Math.floor(k / 4), j = k % 4; let s = 0;
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    const rr_ = 2 * i - 1 + r, cc_ = 2 * j - 1 + c;
+    if (rr_ >= 0 && rr_ < 8 && cc_ >= 0 && cc_ < 8) s += img[rr_][cc_];
+  }
+  return Math.min(1, s / 7);
+});
+let mode = "one", k = 0, kT = 0, flash = 0, doneOut = new Set();
+
+function drawConv(dt) {
+  kT += dt; flash = Math.max(0, flash - dt);
+  if (mode === "one" && kT > 0.55) { kT = 0; doneOut.add(k); k = (k + 1) % 16; if (k === 0) doneOut.clear(); }
+  g.clearRect(0, 0, 620, 290);
+  g.font = "600 14px -apple-system, sans-serif"; g.textAlign = "center"; g.fillStyle = "#e8eaff";
+  g.fillText("Input grid (8×8)", PX + 5 * CS, 18); g.fillText("Output grid (4×4)", OX + 2 * OCS, 60);
+  for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
+    const pad = r === 0 || c === 0 || r === 9 || c === 9;
+    g.fillStyle = pad ? "#151937" : `rgba(255,107,107,${0.12 + img[r - 1][c - 1] * 0.88})`;
+    g.fillRect(PX + c * CS + 1, PY + r * CS + 1, CS - 2, CS - 2);
+  }
+  const wins = mode === "all" ? [...Array(16).keys()] : [k];
+  wins.forEach(q => {
+    const i = Math.floor(q / 4), j = q % 4;
+    g.strokeStyle = mode === "all" ? `hsla(${q * 22},90%,70%,0.8)` : "#ffd166"; g.lineWidth = mode === "all" ? 1.5 : 3;
+    g.strokeRect(PX + 2 * j * CS + 1, PY + 2 * i * CS + 1, 4 * CS - 2, 4 * CS - 2);
+  });
+  g.lineWidth = 1;
+  for (let q = 0; q < 16; q++) {
+    const i = Math.floor(q / 4), j = q % 4, x = OX + j * OCS, y = OY + i * OCS;
+    const on = mode === "all" ? true : doneOut.has(q) || q === k;
+    g.fillStyle = on ? `rgba(255,209,102,${0.15 + outV[q] * 0.85})` : "#262b52";
+    g.fillRect(x + 1, y + 1, OCS - 2, OCS - 2);
+    if (mode === "all" && flash > 0) { g.strokeStyle = `rgba(255,255,255,${flash})`; g.strokeRect(x + 1, y + 1, OCS - 2, OCS - 2); }
+    if (mode === "one" && q === k) { g.strokeStyle = "#ffd166"; g.lineWidth = 3; g.strokeRect(x + 1, y + 1, OCS - 2, OCS - 2); g.lineWidth = 1; }
+  }
+  if (mode === "one") {
+    const i = Math.floor(k / 4), j = k % 4;
+    g.strokeStyle = "rgba(255,209,102,.5)"; g.setLineDash([4, 4]); g.beginPath();
+    g.moveTo(PX + (2 * j + 4) * CS, PY + (2 * i + 2) * CS); g.lineTo(OX + j * OCS + 2, OY + i * OCS + OCS / 2); g.stroke(); g.setLineDash([]);
+  }
+  g.font = "13px -apple-system, sans-serif"; g.fillStyle = "#8a90c0";
+  g.fillText("4×4 patch, step 2 → the grid halves", PX + 5 * CS, 280);
+  g.fillText(mode === "one" ? `worker #${k + 1} of 16` : "16 workers, 16 patches, 1 moment ⚡", OX + 2 * OCS, OY + 4 * OCS + 26);
+  g.fillText("dark border = zero padding", OX + 2 * OCS, OY + 4 * OCS + 46);
+}
+let lastC = performance.now();
+(function loopC(now) { drawConv(Math.min((now - lastC) / 1000, 0.05)); lastC = now; requestAnimationFrame(loopC); })(lastC);
+document.getElementById("oneByOne").onclick = () => { mode = "one"; k = 0; kT = 0; doneOut.clear(); };
+document.getElementById("allAtOnce").onclick = () => { mode = "all"; flash = 1; };
+
+/* ---------- myth cards ---------- */
+const MYTHS = [
+  ["🏁", "Do the 4 stations run at the same time?", "No.", "Station 2 needs Station 1's finished grid. The stations go one after another, and the speed comes from inside each station."],
+  ["🎞️", "Does each worker get its own frame?", "Not quite.", "Each station is cut into millions of tiny jobs, one per output number. The 4,096 workers get through them in waves."],
+  ["⏱️", "Is it really a fraction of a millisecond?", "Roughly 1 ms at best.", "For 256 frames, the math alone takes ~1 ms if the GPU were perfect, and a few ms in practice. That's my estimate, not a measurement."],
+  ["🍱", "Why feed it more frames at once?", "To keep workers busy.", "With 1 frame, Station 4 has only 32 jobs and 4,064 workers sit idle. Try it above! More frames fill every wave."],
+];
+document.getElementById("myths").innerHTML = MYTHS.map(m => `
+  <div class="flip" onclick="this.classList.toggle('on')"><div class="in">
+    <div class="face front"><div class="e">${m[0]}</div>${m[1]}<div class="hint">tap to flip</div></div>
+    <div class="face back"><b>${m[2]}</b>${m[3]}</div>
+  </div></div>`).join("");
+</script>
+</body>
+</html>
